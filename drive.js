@@ -3,6 +3,7 @@
 (() => {
   const clientId = '718099948787-5e7gcpf6tp7d053500lntj6gnfsfcgd8.apps.googleusercontent.com';
   const scope = 'https://www.googleapis.com/auth/drive.appdata';
+  const projectNumber = clientId.split('-')[0];
   const baseKey = key + ':drive-base';
   const button = $('connectDrive');
   const dialog = $('versions');
@@ -15,6 +16,38 @@
   function status(message, warning = false) {
     $('driveState').textContent = message;
     $('driveState').classList.toggle('warn', warning);
+    $('driveState').style.overflowWrap = 'anywhere';
+  }
+
+  async function driveError(response, path) {
+    const operation = path.startsWith('upload/') ? 'zapis kopii'
+      : path.includes('alt=media') ? 'odczyt kopii' : 'lista kopii';
+    const body = await response.json().catch(() => null);
+    const error = body?.error;
+    const reason = error?.details?.find(item => item?.reason)?.reason
+      || error?.errors?.[0]?.reason || error?.status;
+    const code = typeof reason === 'string' && /^[a-zA-Z0-9_]{1,80}$/.test(reason)
+      ? reason : 'brak kodu przyczyny';
+    const prefix = 'Dysk Google · ' + operation + ' · ' + response.status + ' (' + code + '). ';
+    switch (code) {
+      case 'SERVICE_DISABLED':
+      case 'accessNotConfigured':
+        return Error(prefix + 'Sprawdź, czy Google Drive API jest włączone w projekcie ' + projectNumber + '. Po włączeniu odczekaj kilka minut i kliknij „Synchronizuj”.');
+      case 'ACCESS_TOKEN_SCOPE_INSUFFICIENT':
+      case 'insufficientPermissions':
+        disconnect('Brak uprawnień.');
+        return Error(prefix + 'Połącz ponownie i zezwól na dostęp do folderu aplikacji.');
+      case 'storageQuotaExceeded':
+        return Error(prefix + 'Brak miejsca na Dysku Google.');
+      case 'rateLimitExceeded':
+      case 'userRateLimitExceeded':
+      case 'RATE_LIMIT_EXCEEDED':
+        return Error(prefix + 'Przekroczono limit zapytań. Spróbuj ponownie za kilka minut.');
+      case 'domainPolicy':
+        return Error(prefix + 'Administrator konta ograniczył dostęp aplikacji do Dysku.');
+      default:
+        return Error(prefix + 'Zachowaj kopię lokalną i podaj ten komunikat przy zgłoszeniu problemu.');
+    }
   }
 
   function disconnect(message) {
@@ -40,7 +73,7 @@
       disconnect('Sesja wygasła.');
       throw Error('Sesja wygasła. Połącz ponownie.');
     }
-    if (!response.ok) throw Error('Dysk Google zgłosił błąd ' + response.status + '. Spróbuj ponownie.');
+    if (!response.ok) throw await driveError(response, path);
     return response.json();
   }
 
@@ -206,7 +239,8 @@
   }
 
   window.addEventListener('settlementchange', () => {
-    if (!token || paused) return status('Zapisano lokalnie. Synchronizacja nieaktywna.', true);
+    if (paused) return;
+    if (!token) return status('Zapisano lokalnie. Synchronizacja nieaktywna.', true);
     if (busy) pending = true;
     else schedule();
   });
