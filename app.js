@@ -7,7 +7,7 @@ const key='rozliczenia-domowe:dom:v1';
 let raw=localStorage.getItem(key),db;
 try{db=raw?validate(JSON.parse(raw)):initial()}catch{alert('Nie udało się odczytać danych. Wczytaj poprawną kopię.');db=initial()}
 let month=start,page='Rozliczenie',saveForm;
-function commit(fn){if(localStorage.getItem(key)!==raw)throw Error('Dane zmieniły się w innej karcie. Odśwież stronę przed zapisem.');const next=structuredClone(db);fn(next);validate(next);const json=JSON.stringify(next);localStorage.setItem(key,json);raw=json;db=next;render()}
+function commit(fn){if(localStorage.getItem(key)!==raw)throw Error('Dane zmieniły się w innej karcie. Odśwież stronę przed zapisem.');const next=structuredClone(db);fn(next);validate(next);const json=JSON.stringify(next);localStorage.setItem(key,json);raw=json;db=next;render();window.dispatchEvent(new Event('settlementchange'))}
 const action=(label,fn,arg='',style='')=>'<button type="button" class="'+style+'" data-fn="'+fn+'" data-arg="'+esc(arg)+'">'+esc(label)+'</button>';
 const opts=(pairs,val)=>pairs.map(([v,t])=>'<option value="'+esc(v)+'" '+(String(v)===String(val)?'selected':'')+'>'+esc(t)+'</option>').join('');
 const sel=(id,label,pairs,val)=>'<label>'+label+'<select id="'+id+'">'+opts(pairs,val)+'</select></label>';

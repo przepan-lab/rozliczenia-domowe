@@ -5,3 +5,10 @@
 .period-controls button{font-size:25px;line-height:1;width:42px;height:42px;padding:0;flex-shrink:0}
 .period-controls button:disabled{opacity:.42;cursor:default}
 .period-controls select{width:175px;height:42px;font-size:16px}
+.sync,.version-row {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+#driveState {flex:1 1 190px;font-size:14px;color:#365961}
+#driveState.warn {color:#963d19}
+#versions p {margin:14px 0}
+.version-row {border-top:1px solid #ccd7da;padding-top:12px}
+.version-row strong {width:100%}
+.version-row a {color:#166358}

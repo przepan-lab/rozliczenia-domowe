@@ -1,0 +1,247 @@
+'use strict';
+
+(() => {
+  const clientId = '718099948787-5e7gcpf6tp7d053500lntj6gnfsfcgd8.apps.googleusercontent.com';
+  const scope = 'https://www.googleapis.com/auth/drive.appdata';
+  const baseKey = key + ':drive-base';
+  const button = $('connectDrive');
+  const dialog = $('versions');
+  let token = '';
+  let expiry, timer;
+  let busy = false;
+  let pending = false;
+  let paused = false;
+
+  function status(message, warning = false) {
+    $('driveState').textContent = message;
+    $('driveState').classList.toggle('warn', warning);
+  }
+
+  function disconnect(message) {
+    token = '';
+    clearTimeout(timer);
+    clearTimeout(expiry);
+    button.disabled = false;
+    button.textContent = 'Połącz z Dyskiem Google';
+    $('disconnectDrive').hidden = true;
+    if (dialog.open) dialog.close();
+    status(message, true);
+  }
+
+  async function drive(path, options = {}) {
+    if (!token) throw Error('Połącz ponownie z Dyskiem Google.');
+    const response = await fetch('https://www.googleapis.com/' + path, {
+      ...options,
+      headers: {...options.headers, Authorization: 'Bearer ' + token},
+      cache: 'no-store',
+      signal: AbortSignal.timeout(30000)
+    });
+    if (response.status === 401) {
+      disconnect('Sesja wygasła.');
+      throw Error('Sesja wygasła. Połącz ponownie.');
+    }
+    if (!response.ok) throw Error('Dysk Google zgłosił błąd ' + response.status + '. Spróbuj ponownie.');
+    return response.json();
+  }
+
+  // Each save creates a snapshot. Concurrent saves sharing a parent both survive.
+  async function currentVersions() {
+    const params = new URLSearchParams({
+      spaces: 'appDataFolder',
+      q: "name = 'rozliczenia-domowe.json' and trashed = false",
+      fields: 'nextPageToken,incompleteSearch,files(id,createdTime,appProperties)',
+      pageSize: '100'
+    });
+    const files = [];
+    let page;
+    do {
+      page = await drive('drive/v3/files?' + params);
+      if (page.incompleteSearch) throw Error('Niepełna lista plików. Powtórz synchronizację.');
+      files.push(...page.files);
+      if (page.nextPageToken) params.set('pageToken', page.nextPageToken);
+    } while (page.nextPageToken);
+    const parents = new Set(files.flatMap(file => Object.values(file.appProperties || {})));
+    const heads = files.filter(file => !parents.has(file.id));
+    if (files.length && !heads.length) throw Error('Nie udało się ustalić wersji bieżącej.');
+    return {heads, parents};
+  }
+
+  async function upload(data, parents) {
+    const meta = {
+      name: 'rozliczenia-domowe.json',
+      parents: ['appDataFolder'],
+      mimeType: 'application/json',
+      appProperties: Object.fromEntries(parents.map((file, i) => ['parent' + i, file.id]))
+    };
+    const boundary = crypto.randomUUID();
+    const part = value => '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(value) + '\r\n';
+    return drive('upload/drive/v3/files?uploadType=multipart&fields=id', {
+      method: 'POST',
+      headers: {'Content-Type': 'multipart/related; boundary=' + boundary},
+      body: part(meta) + part(data) + '--' + boundary + '--\r\n'
+    });
+  }
+
+  function summary(data) {
+    return data.bills.length + ' rachunków, ' + data.payments.length + ' przelewów';
+  }
+
+  function choose(options) {
+    return new Promise(resolve => {
+      const urls = [];
+      const list = $('choices');
+      list.replaceChildren();
+      dialog.returnValue = '';
+      options.forEach(({label, data}, index) => {
+        const row = document.createElement('div');
+        row.className = 'version-row';
+        const title = document.createElement('strong');
+        title.textContent = label + ' · ' + summary(data);
+        const download = document.createElement('a');
+        download.href = URL.createObjectURL(new Blob([JSON.stringify(data)], {type:'application/json'}));
+        urls.push(download.href);
+        download.download = 'Dom-kopia-' + today() + '-' + index + '.json';
+        download.textContent = 'Pobierz kopię';
+        const use = document.createElement('button');
+        use.textContent = 'Wybierz';
+        use.onclick = () => {
+          if (confirm('Użyć wersji „' + label + '” na tym urządzeniu i na Dysku?')) dialog.close(String(index));
+        };
+        row.append(title, use, download);
+        list.append(row);
+      });
+      dialog.onclose = () => {
+        urls.forEach(url => URL.revokeObjectURL(url));
+        resolve(dialog.returnValue ? options[Number(dialog.returnValue)] : null);
+      };
+      dialog.showModal();
+    });
+  }
+
+  async function reconcile() {
+    const original = raw;
+    const base = JSON.parse(localStorage.getItem(baseKey) || 'null');
+    function checkLocal() {
+      if (!token || raw !== original || localStorage.getItem(key) !== original || document.querySelector('dialog[open]')) {
+        throw Error('Sprawdź dane i ponów synchronizację po zamknięciu formularzy.');
+      }
+    }
+    const {heads: files, parents} = await currentVersions();
+    checkLocal();
+    const sameBase = files.length === 1 && base?.id === files[0].id;
+    const unchanged = base && original === base.json;
+    if (original && JSON.stringify(validate(JSON.parse(original))) !== JSON.stringify(db)) {
+      throw Error('Sprawdź dane lokalne przed synchronizacją.');
+    }
+    let data = db;
+    let save = false;
+    if (!files.length) {
+      if (!original) throw Error('Dysk i przeglądarka są puste. Najpierw wczytaj kopię lub dodaj dane.');
+      if (!confirm('Utworzyć prywatną kopię na wybranym Dysku Google? ' + summary(db))) return false;
+      save = true;
+    } else if (sameBase) {
+      save = !unchanged;
+    } else {
+      const versions = [];
+      for (const file of files) {
+        const remote = validate(await drive('drive/v3/files/' + encodeURIComponent(file.id) + '?alt=media'));
+        versions.push({data:remote, label:'Dysk · ' + new Date(file.createdTime).toLocaleString('pl-PL')});
+      }
+      checkLocal();
+      const remote = versions[0].data;
+      if (files.length === 1 && JSON.stringify(remote) === original) {
+        data = db;
+      } else if (files.length === 1 && (!original || (unchanged && parents.has(base.id)))) {
+        if (!original && !confirm('Wczytać rozliczenia z Dysku Google? ' + summary(remote))) return false;
+        data = remote;
+      } else {
+        if (original) versions.unshift({data:db, label:'Ta przeglądarka'});
+        const selected = await choose(versions);
+        if (!selected) return false;
+        data = selected.data;
+        save = files.length > 1 || data !== remote;
+      }
+    }
+    checkLocal();
+    const result = save ? await upload(data, files) : files[0];
+    checkLocal();
+    const json = JSON.stringify(data);
+    if (json !== raw) {
+      localStorage.setItem(key, json);
+      raw = json;
+      db = data;
+      render();
+    }
+    localStorage.setItem(baseKey, JSON.stringify({id:result.id, json}));
+    return true;
+  }
+
+  async function sync() {
+    if (!token || busy) return;
+    clearTimeout(timer);
+    busy = true;
+    pending = false;
+    button.disabled = true;
+    $('disconnectDrive').disabled = true;
+    status('Sprawdzam dane na Dysku Google…');
+    try {
+      paused = !(await reconcile());
+      if (paused) status('Synchronizacja wstrzymana. Zmiany pozostają lokalne.', true);
+      else status('Zsynchronizowano · ' + new Date().toLocaleTimeString('pl-PL'));
+    } catch (error) {
+      paused = true;
+      status('Brak synchronizacji. ' + error.message, true);
+    } finally {
+      busy = false;
+      button.disabled = false;
+      $('disconnectDrive').disabled = false;
+      if (pending && token && localStorage.getItem(key) === raw) schedule();
+    }
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    status('Zapisano lokalnie. Oczekiwanie na synchronizację…');
+    timer = setTimeout(sync, 900);
+  }
+
+  window.addEventListener('settlementchange', () => {
+    if (!token || paused) return status('Zapisano lokalnie. Synchronizacja nieaktywna.', true);
+    if (busy) pending = true;
+    else schedule();
+  });
+  window.addEventListener('storage', event => {
+    if (event.key === key && event.newValue !== raw) {
+      paused = true;
+      clearTimeout(timer);
+      status('Dane zmieniono w innej karcie. Odśwież stronę.', true);
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && token && !paused && !document.querySelector('dialog[open]')) sync();
+  });
+  $('disconnectDrive').onclick = () => disconnect('Rozłączono. Zapis lokalny.');
+  button.onclick = () => {
+    if (token) return sync();
+    if (!window.google?.accounts?.oauth2) return status('Nie wczytano logowania Google. Sprawdź połączenie i odśwież stronę.', true);
+    const client = google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope,
+      include_granted_scopes: false,
+      error_callback: () => disconnect('Okno logowania zamknięte lub zablokowane.'),
+      callback: result => {
+        if (!result.access_token || !result.scope?.split(' ').includes(scope)) {
+          return disconnect('Brak zgody na dostęp do folderu aplikacji.');
+        }
+        token = result.access_token;
+        expiry = setTimeout(() => disconnect('Sesja wygasła. Połącz ponownie.'), result.expires_in * 1000);
+        button.textContent = 'Synchronizuj';
+        $('disconnectDrive').hidden = false;
+        sync();
+      }
+    });
+    button.disabled = true;
+    status('Logowanie do Google…');
+    client.requestAccessToken({prompt:'select_account'});
+  };
+})();
