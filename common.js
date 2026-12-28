@@ -34,7 +34,7 @@ function renderMonthPicker() {
 
 let monthChosen = false;
 function refreshOpeningMonth() {
- if (!monthChosen && !db.fund) {
+ if (!monthChosen && !db.fund && db.location !== 'loans') {
   month = firstOpen();
   renderMonthPicker();
  }
@@ -48,9 +48,11 @@ function selectMonth(value) {
  renderMonthPicker();
  render();
 }
-$('month').onchange = event => selectMonth(event.target.value);
-$('prevMonth').onclick = () => selectMonth(shiftMonth(month, -1));
-$('nextMonth').onclick = () => selectMonth(shiftMonth(month, 1));
+if ($('month')) {
+  $('month').onchange = event => selectMonth(event.target.value);
+  $('prevMonth').onclick = () => selectMonth(shiftMonth(month, -1));
+  $('nextMonth').onclick = () => selectMonth(shiftMonth(month, 1));
+}
 $('cancel').onclick=()=>$('dialog').close();
 $('form').onsubmit=e=>{e.preventDefault();try{saveForm();$('dialog').close()}catch(err){$('error').textContent=err.message}};
 let backupUrl;
@@ -99,3 +101,21 @@ $('copyBackup').onclick = async () => {
  }
 };
 $('restore').onclick=()=>$('file').click();
+
+function fundSum(rows,filter) {
+  return rows.reduce((total,row) => total + (filter(row) ? row.amount : 0), 0);
+}
+
+function fundTotals(db,m) {
+  const earlier = r => r.m < m;
+  const current = r => r.m === m;
+  const opening = fundSum(db.payments,earlier) + fundSum(db.interest,earlier) - fundSum(db.bills,r => earlier(r) && r.offset === undefined);
+  const payments = fundSum(db.payments,current);
+  const interest = fundSum(db.interest,current);
+  const bills = fundSum(db.bills,current);
+  const offsets = fundSum(db.bills,r => current(r) && r.offset !== undefined);
+  const outflow = bills-offsets;
+  return {opening,payments,interest,bills,offsets,outflow,closing:opening+payments+interest-outflow};
+
+}
+

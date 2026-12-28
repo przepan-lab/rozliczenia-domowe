@@ -105,10 +105,6 @@ function fundSummary(data) {
   return data.payments.length + ' wpłat, ' + data.bills.length + ' wydatków, odsetki · ' + data.interest.length;
 }
 
-function sum(rows, filter) {
-  return rows.reduce((total,row) => total + (filter(row) ? row.amount : 0), 0);
-}
-
 function rateAt(m) {
   return db.rates.filter(r => r.m <= m).at(-1)?.amount ?? 0;
 }
@@ -209,18 +205,18 @@ function fundingData(value) {
 }
 
 function deductions(m,i) {
-  return sum(db.bills,b => b.m === m && b.offset === i);
+  return fundSum(db.bills,b => b.m === m && b.offset === i);
 }
 
 function familyBalance(m,i) {
-  const paid = sum(db.payments, r => r.person === i && r.m >= baseline && r.m <= m);
-  return paid + sum(db.bills,b => b.offset === i && b.m <= m) - dues(m,i);
+  const paid = fundSum(db.payments, r => r.person === i && r.m >= baseline && r.m <= m);
+  return paid + fundSum(db.bills,b => b.offset === i && b.m <= m) - dues(m,i);
 }
 
 function suggestPayment() {
   const i = Number($('person').value);
   const pending = pendingCategories().map(c => schedule(c));
-  const planned = sum(pending,r => r.offset === i);
+  const planned = fundSum(pending,r => r.offset === i);
   const due = Math.max(0,-familyBalance(month,i)-planned);
   $('amount').value = due ? (due/100).toFixed(2) : '';
   $('paymentHint').textContent = month < baseline ? '' : 'Do wpłaty z uwzględnieniem salda · '+money(due)+
@@ -228,16 +224,7 @@ function suggestPayment() {
 }
 
 function totals(m) {
-  const earlier = r => r.m < m;
-  const current = r => r.m === m;
-  const opening = sum(db.payments,earlier) + sum(db.interest,earlier) - sum(db.bills,r => earlier(r) && r.offset === undefined);
-  const payments = sum(db.payments,current);
-  const interest = sum(db.interest,current);
-  const bills = sum(db.bills,current);
-  const offsets = sum(db.bills,r => current(r) && r.offset !== undefined);
-  const outflow = bills-offsets;
-  return {opening,payments,interest,bills,offsets,outflow,closing:opening+payments+interest-outflow};
-
+  return fundTotals(db,m);
 }
 
 function button(label,task,id='') {
@@ -247,7 +234,7 @@ function button(label,task,id='') {
 function familiesTable() {
   const t = totals(month);
   const rows = db.families.map((name,i) => {
-    const paid = sum(db.payments,r => r.m===month && r.person===i);
+    const paid = fundSum(db.payments,r => r.m===month && r.person===i);
     const balance = familyBalance(month,i);
     const active = activeAt(i,month);
     const offset = deductions(month,i);
@@ -306,7 +293,7 @@ function overview() {
 
 function analytics() {
   const year = month.slice(0,4);
-  const costs = categories.map((name,i)=>sum(db.bills,r=>r.m.startsWith(year) && r.c===i));
+  const costs = categories.map((name,i)=>fundSum(db.bills,r=>r.m.startsWith(year) && r.c===i));
   const peak = Math.max(1,...costs);
   const rows = categories.map((name,i)=>'<tr><td>'+name+'</td><td class="chart-bars"><div class="cost-bar current" style="width:'+
     100*costs[i]/peak+'%"></div></td>'+num(costs[i])+'</tr>');
@@ -545,10 +532,10 @@ function fundSheet(data) {
   }
   const all = periods.map(totals);
   line('Czarnocin · wpłaty',periods,true);
-  data.families.forEach((name,i)=>line(name,periods.map(m=>sum(data.payments,r=>r.person===i && r.m===m))));
+  data.families.forEach((name,i)=>line(name,periods.map(m=>fundSum(data.payments,r=>r.person===i && r.m===m))));
   line('Odsetki',all.map(t=>t.interest));
   line('Wydatki',periods,true);
-  categories.forEach((name,i)=>line(name,periods.map(m=>sum(data.bills,r=>r.c===i && r.m===m))));
+  categories.forEach((name,i)=>line(name,periods.map(m=>fundSum(data.bills,r=>r.c===i && r.m===m))));
   line('Łączne wydatki',all.map(t=>t.bills));
   line('Wypłaty z konta',all.map(t=>t.outflow));
   line('Potrącenia ze składek',periods,true);

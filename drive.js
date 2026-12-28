@@ -5,7 +5,8 @@
   const scope = 'https://www.googleapis.com/auth/drive.appdata';
   const projectNumber = clientId.split('-')[0];
   const isFund = document.body.dataset.fund === 'czarnocin';
-  const fileName = document.body.dataset.location === 'ursus' ? 'ursus.json'
+  const isLoans = document.body.dataset.location === 'loans';
+  const fileName = isLoans ? 'pozyczki.json' : document.body.dataset.location === 'ursus' ? 'ursus.json'
     : isFund ? 'czarnocin.json' : 'rozliczenia-domowe.json';
   const baseKey = key + ':drive-base';
   const button = $('connectDrive');
@@ -55,6 +56,7 @@
 
   function disconnect(message) {
     token = '';
+    if (isLoans) updateFund(null);
     clearTimeout(timer);
     clearTimeout(expiry);
     button.disabled = false;
@@ -81,10 +83,10 @@
   }
 
   // Each save creates a snapshot. Concurrent saves sharing a parent both survive.
-  async function currentVersions() {
+  async function currentVersions(name = fileName) {
     const params = new URLSearchParams({
       spaces: 'appDataFolder',
-      q: "name = '" + fileName + "' and trashed = false",
+      q: "name = '" + name + "' and trashed = false",
       fields: 'nextPageToken,incompleteSearch,files(id,createdTime,appProperties)',
       pageSize: '100'
     });
@@ -119,6 +121,7 @@
   }
 
   function summary(data) {
+    if (isLoans) return data.loans.length + ' pożyczek';
     if (isFund) return fundSummary(data);
     return data.bills.length + ' rachunków, ' + data.payments.length + ' przelewów';
   }
@@ -173,6 +176,7 @@
     let data = db;
     let save = false;
     if (!files.length) {
+      if (!original && isLoans) return true;
       if (!original) throw Error('Dysk i przeglądarka są puste. Najpierw wczytaj kopię lub dodaj dane.');
       if (!confirm('Utworzyć prywatną kopię na wybranym Dysku Google? ' + summary(db))) return false;
       save = true;
@@ -213,6 +217,18 @@
     return true;
   }
 
+  async function readFund() {
+    try {
+      const {heads,parents} = await currentVersions('czarnocin.json');
+      if (heads.length > 1) throw Error('Kilka wersji funduszu. Zsynchronizuj Czarnocin.');
+      const head = heads[0];
+      const data = head ? await drive('drive/v3/files/' + encodeURIComponent(head.id) + '?alt=media') : null;
+      if (token) updateFund({data,id:head?.id,parents});
+    } catch (error) {
+      if (token) updateFund({error:error.message});
+    }
+  }
+
   async function sync() {
     if (!token || busy) return;
     clearTimeout(timer);
@@ -222,6 +238,7 @@
     $('disconnectDrive').disabled = true;
     status('Sprawdzam dane na Dysku Google…');
     try {
+      if (isLoans) await readFund();
       paused = !(await reconcile());
       if (paused) status('Synchronizacja wstrzymana. Zmiany pozostają lokalne.', true);
       else status('Zsynchronizowano · ' + new Date().toLocaleTimeString('pl-PL'));

@@ -100,3 +100,7 @@ body[data-fund] .muted{white-space:pre-line}
 .entries button { min-height: 38px; }
 .entry-actions { display: flex; gap: 4px; justify-content: flex-end; }
 .entry-actions button { min-width: 34px; }
+
+@media (max-width:520px) {
+  .locations {display:grid;grid-template-columns:repeat(2,1fr);width:100%;text-align:center}
+}
