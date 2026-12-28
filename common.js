@@ -32,8 +32,18 @@ function renderMonthPicker() {
  $('nextMonth').disabled = month === '9999-12';
 }
 
+let monthChosen = false;
+function refreshOpeningMonth() {
+ if (!monthChosen && !db.fund) {
+  month = firstOpen();
+  renderMonthPicker();
+ }
+ render();
+}
+
 function selectMonth(value) {
  if (value < start || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return;
+ monthChosen = true;
  month = value;
  renderMonthPicker();
  render();

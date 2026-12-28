@@ -3,7 +3,7 @@ const backupPrefix='Rozliczenia-Domu-';
 const key='rozliczenia-domowe:dom:v1';
 let raw=localStorage.getItem(key),db;
 try{db=raw?validate(JSON.parse(raw)):initial()}catch{alert('Nie udało się odczytać danych. Wczytaj poprawną kopię.');db=initial()}
-let month=start,page='Rozliczenie',saveForm;
+let month=firstOpen(),page='Rozliczenie',saveForm;
 function commit(fn){if(localStorage.getItem(key)!==raw)throw Error('Dane zmieniły się w innej karcie. Odśwież stronę przed zapisem.');const next=structuredClone(db);fn(next);validate(next);checkLock(db,next);const json=JSON.stringify(next);localStorage.setItem(key,json);raw=json;db=next;render();window.dispatchEvent(new Event('settlementchange'))}
 const edits = new Set(['pay','editPay','add','edit','config','res']);
 const action=(label,fn,arg='',style='')=>isClosed() && edits.has(fn) ? '' : '<button type="button" class="'+style+'" data-fn="'+fn+'" data-arg="'+esc(arg)+'">'+esc(label)+'</button>';
@@ -97,7 +97,11 @@ function remove(collection,id){if(confirm('Usunąć ten wpis?')){commit(d=>{d[co
 document.addEventListener('click',e=>{const b=e.target.closest('[data-fn]');if(b)try{actions[b.dataset.fn](b.dataset.arg)}catch(err){alert(err.message)}});
 $('file').onchange=async e=>{try{const f=e.target.files[0];if(!f)return;const next=validate(JSON.parse(await f.text()));if(db.closedThrough && (!next.closedThrough || next.closedThrough < db.closedThrough))throw Error('Najpierw otwórz zamknięte miesiące, których dotyczy przywracana kopia.');
  checkLock(db,next);
- if(confirm('Zastąpić bieżące dane kopią zawierającą '+next.bills.length+' rachunków i '+next.payments.length+' przelewów?'))commit(d=>{delete d.schedules;delete d.skipped;delete d.closedThrough;Object.assign(d,next)})}catch(err){alert('Nie udało się wczytać kopii. '+err.message)}finally{e.target.value=''}};
+ if(confirm('Zastąpić bieżące dane kopią zawierającą '+next.bills.length+' rachunków i '+next.payments.length+' przelewów?')) {
+   commit(d=>{delete d.schedules;delete d.skipped;delete d.closedThrough;Object.assign(d,next)});
+   refreshOpeningMonth();
+ }
+}catch(err){alert('Nie udało się wczytać kopii. '+err.message)}finally{e.target.value=''}};
 renderMonthPicker();
 render();
 

@@ -14,7 +14,11 @@ const empty = () => ({
   fund:'czarnocin', version:1, families:Array.from({length:5}, (_,i) => 'Rodzina ' + (i+1)),
   rates:[{m:baseline, amount:20000}], payments:[], bills:[], interest:[], bank:{}
 });
-let month = baseline, page = tabs[0], saveForm;
+const warsawDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone:'Europe/Warsaw', year:'numeric', month:'2-digit', day:'2-digit'
+}).format(new Date());
+let month = warsawDate.slice(0,7), page = tabs[0], saveForm;
+if (month < start) month = start;
 let raw = localStorage.getItem(key);
 let db = empty();
 try {

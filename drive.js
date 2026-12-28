@@ -206,7 +206,7 @@
       localStorage.setItem(key, json);
       raw = json;
       db = data;
-      render();
+      refreshOpeningMonth();
     }
     localStorage.setItem(baseKey, JSON.stringify({id:result.id, json}));
     return true;
