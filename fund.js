@@ -30,13 +30,27 @@ function validate(data) {
     if (!ok) throw Error('Wybierz prawidłowy plik JSON Czarnocina.');
   }
   requireValid(data?.fund === 'czarnocin' && data.version === 1);
-  requireValid(Array.isArray(data.families) && data.families.length === 5 &&
+  requireValid(Array.isArray(data.families) && data.families.length > 0 &&
     data.families.every(name => typeof name === 'string' && name.trim()));
   requireValid(Array.isArray(data.rates) && data.rates[0]?.m === baseline);
   data.rates.forEach((r,i) => requireValid(validMonth(r.m) && (!i || data.rates[i-1].m < r.m)
     && amount(r.amount) && r.amount >= 0));
   requireValid(data.bank && typeof data.bank === 'object' && !Array.isArray(data.bank));
   for (const [m,value] of Object.entries(data.bank)) requireValid(validMonth(m) && amount(value));
+  if (data.memberships !== undefined) {
+    requireValid(Array.isArray(data.memberships) && data.memberships.length === data.families.length);
+    for (const member of data.memberships) {
+      requireValid(Array.isArray(member.periods) && member.periods.length > 0 && Array.isArray(member.rates));
+      member.periods.forEach(({from,to},i,periods) => {
+        requireValid(validMonth(from) && from >= baseline && (!i || periods[i-1].to < from));
+        requireValid(to === undefined || (validMonth(to) && to >= from));
+      });
+      member.rates.forEach((rate,i,rates) => {
+        requireValid(validMonth(rate.m) && rate.m >= member.periods[0].from && (!i || rates[i-1].m < rate.m));
+        requireValid(rate.amount === null || (amount(rate.amount) && rate.amount >= 0));
+      });
+    }
+  } else requireValid(data.families.length === 5);
   function checkFunding(row) {
     if (row.offset !== undefined) {
       requireValid(row.m >= offsetStart && Number.isInteger(row.offset) && !!data.families[row.offset] &&
@@ -99,13 +113,58 @@ function monthIndex(m) {
   return Number(m.slice(0,4))*12 + Number(m.slice(5));
 }
 
-function dues(m) {
+// Family indices are permanent, including after a break in contributions.
+function newMember(from) {
+  return {periods:[{from}],rates:[]};
+}
+
+function memberAt(i) {
+  return db.memberships?.[i] ?? newMember(baseline);
+}
+
+function activeAt(i,m) {
+  return memberAt(i).periods.some(p => p.from <= m && (!p.to || p.to >= m));
+}
+
+function individualRate(i,m) {
+  return memberAt(i).rates.filter(r => r.m <= m).at(-1)?.amount ?? null;
+}
+
+function monthlyDue(i,m) {
+  if (!activeAt(i,m)) return 0;
+  return individualRate(i,m) ?? rateAt(m);
+}
+
+function totalDue(m) {
+  return db.families.reduce((total,_,i) => total + monthlyDue(i,m),0);
+}
+
+function dues(m,i) {
+  const member = memberAt(i);
+  const changes = [...new Set([...db.rates,...member.rates].map(r => r.m))].sort();
   let total = 0;
-  for (let i=0; i<db.rates.length && db.rates[i].m<=m; i++) {
-    const end = Math.min(monthIndex(m)+1, db.rates[i+1] ? monthIndex(db.rates[i+1].m) : Infinity);
-    total += db.rates[i].amount * (end - monthIndex(db.rates[i].m));
+  for (const period of member.periods) {
+    const end = period.to && period.to < m ? period.to : m;
+    if (period.from > end) break;
+    const boundaries = [period.from,...changes.filter(date => date > period.from && date <= end)];
+    boundaries.forEach((date,index) => {
+      const next = boundaries[index+1];
+      const length = (next ? monthIndex(next) : monthIndex(end)+1) - monthIndex(date);
+      total += length * monthlyDue(i,date);
+    });
   }
   return total;
+}
+
+function familyOptions(selected) {
+  const options = [];
+  db.families.forEach((name,i) => {
+    const member = memberAt(i);
+    if (i !== selected && member.periods[0].from > month && !(month < baseline && i < 5)) return;
+    const inactive = month >= baseline && !activeAt(i,month);
+    options.push([i,name+(inactive ? ' (nieaktywna)' : '')]);
+  });
+  return options;
 }
 
 // The original import uses the third family for the Orange subscription.
@@ -133,8 +192,8 @@ function fundingValue(item) {
 
 function fundingField(item) {
   const options = [['bank','Z konta Czarnocina']];
-  for (const [i,name] of db.families.entries()) options.push(['offset:'+i,'Potrącenie ze składki · '+name]);
-  for (const [i,name] of db.families.entries()) options.push(['refund:'+i,'Zwrot wykonany z konta · '+name]);
+  for (const [i,name] of familyOptions(item.offset ?? item.refund)) options.push(['offset:'+i,'Potrącenie ze składki · '+name]);
+  for (const [i,name] of familyOptions(item.offset ?? item.refund)) options.push(['refund:'+i,'Zwrot wykonany z konta · '+name]);
   return sel('funding','Sposób finansowania',options,fundingValue(item));
 }
 
@@ -151,7 +210,7 @@ function deductions(m,i) {
 
 function familyBalance(m,i) {
   const paid = sum(db.payments, r => r.person === i && r.m >= baseline && r.m <= m);
-  return paid + sum(db.bills,b => b.offset === i && b.m <= m) - dues(m);
+  return paid + sum(db.bills,b => b.offset === i && b.m <= m) - dues(m,i);
 }
 
 function suggestPayment() {
@@ -186,21 +245,25 @@ function familiesTable() {
   const rows = db.families.map((name,i) => {
     const paid = sum(db.payments,r => r.m===month && r.person===i);
     const balance = familyBalance(month,i);
+    const active = activeAt(i,month);
+    const offset = deductions(month,i);
+    if (!active && !paid && !balance && !offset && (month >= baseline || i >= 5)) return '';
     const state = balance < 0 ? 'Zaległość' : balance > 0 ? 'Nadpłata' : 'Rozliczono';
     const result = month < baseline ? '—' : state + (balance ? ' · '+money(Math.abs(balance)) : '');
-    const charges = month < baseline ? '' : num(rateAt(month))+num(deductions(month,i));
-    return '<tr><td>'+esc(name)+'</td>'+charges+num(paid)+'<td class="'+(balance<0?'danger':'')+'">'+result+'</td></tr>';
+    const charges = month < baseline ? '' : num(monthlyDue(i,month))+num(offset);
+    const status = !active && month >= baseline ? '<div class="muted">Nieaktywna</div>' : '';
+    return '<tr><td>'+esc(name)+status+'</td>'+charges+num(paid)+'<td class="'+(balance<0?'danger':'')+'">'+result+'</td></tr>';
   });
   const headers = month < baseline ? ['Rodzina','Wpłacono','Saldo narastająco'] :
     ['Rodzina','Składka','Potrącenia','Wpłacono','Saldo narastająco'];
   if (month >= baseline) {
     const balance = db.families.reduce((total,_,i) => total+familyBalance(month,i),0);
-    rows.push('<tr class="annual-total"><td>Razem</td>'+num(rateAt(month)*db.families.length)+
+    rows.push('<tr class="annual-total"><td>Razem</td>'+num(totalDue(month))+
       num(t.offsets)+num(t.payments)+num(balance)+'</tr>');
   }
   return panel('Składki',button('Dodaj wpłatę','payments'),table(headers,rows.join('')) +
     '<p class="chart-note muted">'+(month < baseline ? 'Archiwum wpłat. Salda rodzin wyzerowano na 31.10.2026.' :
-    'Składka miesięczna na rodzinę · '+money(rateAt(month)))+'</p>');
+    'Składka domyślna · '+money(rateAt(month)))+'</p>');
 }
 
 function ledger(type) {
@@ -246,9 +309,90 @@ function analytics() {
   return panel('Wydatki · '+year,money(costs.reduce((a,b)=>a+b,0)),table(['Kategoria','','Kwota'],rows.join('')));
 }
 
+function editMember(i,change) {
+  commit(data => {
+    data.memberships ??= data.families.map(() => newMember(baseline));
+    change(data.memberships[i],data);
+  });
+}
+
+function memberMonth(id,label,min,value) {
+  return inp(id,label,'month',value < min ? min : value,'min="'+min+'" max="9999-12"');
+}
+
+function editFamilyRate(i) {
+  const adding = i === undefined;
+  const min = adding ? baseline : memberAt(i).periods[0].from;
+  const date = month < min ? min : month;
+  const amount = adding ? null : individualRate(i,date);
+  const name = adding ? '<label>Nazwa rodziny<input required id="newName" maxlength="120"></label>' : '';
+  modal(adding ? 'Dodaj rodzinę' : 'Składka · '+db.families[i],name+
+    memberMonth('effectiveFrom',adding ? 'Pierwszy miesiąc składkowy' : 'Obowiązuje od',min,date)+
+    sel('rateMode','Składka',[['default','Według stawki domyślnej'],['custom','Indywidualna']],amount === null ? 'default' : 'custom')+
+    amountInput(amount ?? rateAt(date),'0')+
+    '<p class="muted">Stawka indywidualna obowiązuje także po powrocie, do kolejnej zmiany.</p>',() => {
+      const m = $('effectiveFrom').value;
+      const custom = $('rateMode').value === 'custom';
+      const rate = {m,amount:custom ? Math.round(100*Number($('amount').value)) : null};
+      editMember(i,(member,data) => {
+        if (adding) {
+          const label = $('newName').value.trim();
+          if (!label || data.families.some(n => n.trim().toLowerCase() === label.toLowerCase())) {
+            throw Error('Wpisz nową, unikalną nazwę rodziny.');
+          }
+          member = newMember(m);
+          data.families.push(label);
+          data.memberships.push(member);
+          if (!custom) return;
+        }
+        member.rates = member.rates.filter(r => r.m !== m).concat(rate).sort((a,b) => a.m.localeCompare(b.m));
+      });
+    });
+  function toggle() {
+    const field = $('amount');
+    field.disabled = $('rateMode').value === 'default';
+    field.parentElement.hidden = field.disabled;
+  }
+  $('rateMode').onchange = toggle;
+  toggle();
+}
+
+function membershipChange(i,restore) {
+  const last = memberAt(i).periods.at(-1);
+  const min = restore ? shiftMonth(last.to,1) : last.from;
+  const title = restore ? 'Przywróć rodzinę' : 'Dezaktywuj rodzinę';
+  const label = restore ? 'Pierwszy miesiąc po powrocie' : 'Ostatni miesiąc składkowy (włącznie)';
+  modal(title+' · '+db.families[i],memberMonth('boundary',label,min,month)+
+    '<p class="muted">Wpłaty, potrącenia i saldo przechodzą na kolejne miesiące.</p>',() => {
+      const m = $('boundary').value;
+      editMember(i,member => {
+        if (restore) member.periods.push({from:m});
+        else member.periods.at(-1).to = m;
+      });
+    },title);
+}
+
+function familySettings() {
+  const rows = db.families.map((name,i) => {
+    const member = memberAt(i);
+    const last = member.periods.at(-1);
+    const history = member.periods.map(p => '<div>Od '+p.from+(p.to ? ' do '+p.to : '')+'</div>').join('');
+    const rates = member.rates.map(r => '<div>'+r.m+' · '+(r.amount === null ? 'Stawka domyślna' : money(r.amount))+'</div>').join('');
+    const status = month < member.periods[0].from ? 'Od '+member.periods[0].from :
+      activeAt(i,month) ? money(monthlyDue(i,month))+(individualRate(i,month) === null ? ' · domyślna' : ' · indywidualna') : 'Nieaktywna';
+    const action = last.to ? button('Przywróć','resume',i) : button('Dezaktywuj','pause',i);
+    const end = last.to && last.to >= month ? '<br>Ostatnia składka · '+last.to : '';
+    return '<div class="check-line family"><div><strong>'+esc(name)+'</strong><br>'+status+end+
+      '<details><summary>Historia</summary>'+history+rates+'</details></div>'+
+      '<div class="btns">'+button('Składka','familyRate',i)+action+'</div></div>';
+  });
+  return panel('Rodziny','<div class="btns">'+button('Dodaj rodzinę','newFamily')+button('Zmień nazwy','names')+'</div>',
+    '<div class="chart-note">'+rows.join('')+'</div>');
+}
+
 function settings() {
-  return recurringSettings()+panel('Rodziny',button('Zmień nazwy','names'),'<div class="chart-note">'+db.families.map(esc).join(' · ')+'</div>')+
-    panel('Składka na rodzinę',button('Ustaw stawkę','rate'),table(['Od miesiąca','Kwota'],
+  return familySettings()+recurringSettings()+
+    panel('Składka domyślna',button('Ustaw stawkę','rate'),table(['Od miesiąca','Kwota'],
       db.rates.map(r=>'<tr><td>'+r.m+'</td>'+num(r.amount)+'</tr>').join(''))+
       '<p class="chart-note muted">Salda składek liczymy od listopada 2026. Wcześniejsze wpłaty wchodzą do salda konta.</p>');
 }
@@ -271,7 +415,7 @@ function entry(type,id,draft) {
   const date = row ? row.date || '' : today().startsWith(month) ? today() : '';
   let fields = '<label>Data operacji (opcjonalna)<input type="date" id="date" value="'+esc(date)+
     '" min="'+month+'-01" max="'+new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).toISOString().slice(0,10)+'"></label>';
-  if (type==='payments') fields += sel('person','Rodzina',db.families.map((n,i)=>[i,n]),row?.person);
+  if (type==='payments') fields += sel('person','Rodzina',familyOptions(row?.person),row?.person);
   if (type==='bills') {
     fields += sel('category','Kategoria',categories.map((n,i)=>[i,n]),source?.c) + fundingField(source ?? schedule(0)) +
       '<label>Opis<textarea id="description">'+esc(source?.desc||'')+'</textarea></label>'+
@@ -350,6 +494,9 @@ document.addEventListener('click', event => {
   if (task==='bank') modal('Saldo bankowe · '+month,amountInput(db.bank[month],'-1000000000'),()=>{
     commit(d=>{d.bank[month]=Math.round(100*Number($('amount').value))});
   });
+  if (task==='newFamily') editFamilyRate();
+  if (task==='familyRate') editFamilyRate(Number(id));
+  if (task==='pause' || task==='resume') membershipChange(Number(id),task==='resume');
   if (task==='names') modal('Nazwy rodzin',db.families.map((n,i)=>inp('family'+i,'Rodzina '+(i+1),'text',n)).join(''),()=>{
     commit(d=>{d.families=d.families.map((n,i)=>$('family'+i).value.trim())});
   });
@@ -404,6 +551,9 @@ function fundSheet(data) {
   data.families.forEach((name,i)=>line(name,periods.map(m=>deductions(m,i))));
   line('Razem potrącenia',all.map(t=>t.offsets));
   line('Saldo konta',all.map(t=>t.closing));
+  line('Należne składki',periods,true);
+  data.families.forEach((name,i)=>line(name,periods.map(m=>monthlyDue(i,m))));
+  line('Razem należne składki',periods.map(totalDue));
   line('Saldo składek od XI 2026',periods,true);
   data.families.forEach((name,i)=>line(name,periods.map(m=>familyBalance(m,i))));
   return '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="1" width="38" customWidth="1"/><col min="2" max="'+(periods.length+1)+'" width="16" customWidth="1"/></cols><sheetData>'+lines.join('')+'</sheetData></worksheet>';
