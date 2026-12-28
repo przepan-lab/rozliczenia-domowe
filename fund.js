@@ -9,7 +9,7 @@ const categories = ['Wywóz odpadów','Telefon Orange','Podatek rolny','Ubezpiec
   'Prąd PGE','Olej opałowy','Sprzęt i wyposażenie','Naprawy i remonty','Ogród',
   'Paliwo i materiały eksploatacyjne','Inne','Wypłaty bez opisu'];
 const types = {payments:'Wpłata', bills:'Wydatek', interest:'Odsetki'};
-const tabs = ['Podsumowanie','Składki','Wydatki','Analizy','Ustawienia'];
+const tabs = ['Podsumowanie','Składki','Wydatki','Historia','Analizy','Ustawienia'];
 const empty = () => ({
   fund:'czarnocin', version:1, families:Array.from({length:5}, (_,i) => 'Rodzina ' + (i+1)),
   rates:[{m:baseline, amount:20000}], payments:[], bills:[], interest:[], bank:{}
@@ -75,6 +75,7 @@ function validate(data) {
     }
   }
   validateSchedules(data,validMonth,categories.length);
+  checkUsage(data);
   for (const plan of data.schedules || []) checkFunding(plan);
   if (data.omitted !== undefined) {
     requireValid(data.omitted && typeof data.omitted === 'object' && !Array.isArray(data.omitted));
@@ -293,11 +294,7 @@ function overview() {
 
 function analytics() {
   const year = month.slice(0,4);
-  const costs = categories.map((name,i)=>fundSum(db.bills,r=>r.m.startsWith(year) && r.c===i));
-  const peak = Math.max(1,...costs);
-  const rows = categories.map((name,i)=>'<tr><td>'+name+'</td><td class="chart-bars"><div class="cost-bar current" style="width:'+
-    100*costs[i]/peak+'%"></div></td>'+num(costs[i])+'</tr>');
-  return panel('Wydatki · '+year,money(costs.reduce((a,b)=>a+b,0)),table(['Kategoria','','Kwota'],rows.join('')));
+  return costStructure(year)+meterReport(year);
 }
 
 function editMember(i,change) {
@@ -391,7 +388,7 @@ function settings() {
 function render() {
   $('nav').innerHTML = tabs.map((name,i)=>'<button data-task="tab" data-id="'+i+'" class="'+(page===name?'active':'')+'">'+name+'</button>').join('');
   $('heading').textContent = new Date(month+'-15T12:00:00').toLocaleDateString('pl-PL',{year:'numeric',month:'long'});
-  const views = [overview,()=>familiesTable()+ledger('payments'),()=>ledger('bills'),analytics,settings];
+  const views = [overview,()=>familiesTable()+ledger('payments'),()=>ledger('bills'),historyView,analytics,settings];
   const intro = raw ? '' : '<div class="period-bar"><span>Na pierwszym urządzeniu wczytaj historię. Na kolejnych połącz się z Dyskiem Google.</span>'+button('Importuj JSON','import')+'</div>';
   $('view').innerHTML = intro + (tabs.indexOf(page)<3 ? pendingPanel() : '') + views[tabs.indexOf(page)]();
 }
@@ -413,7 +410,7 @@ function entry(type,id,draft) {
       '<label>Odbiorca zwrotu (opcjonalnie)<input id="recipient" value="'+esc(source?.recipient||'')+'"></label>';
   }
   fields += amountInput(source?.amount);
-  if (type==='bills') fields += scopeControl();
+  if (type==='bills') fields += meterFields(row)+scopeControl();
   if (type==='payments' && !row) fields += '<p id="paymentHint" class="muted"></p>';
   if (row) fields += '<button type="button" id="remove" class="danger">Usuń wpis</button>';
   modal(types[type]+' · '+month,fields,()=>{
@@ -422,6 +419,7 @@ function entry(type,id,draft) {
     if (type==='payments') item.person = Number($('person').value);
     if (type==='bills') {
       item.c = Number($('category').value);
+      readMeter(item);
       item.desc = $('description').value.trim();
       Object.assign(item,fundingData($('funding').value));
       if (item.offset !== undefined && month < offsetStart) throw Error('Potrącenia są dostępne od grudnia 2026.');
@@ -451,9 +449,10 @@ function entry(type,id,draft) {
       funding.value = fundingValue(keepSource ? source : plan);
       funding.onchange();
       if (!row && !draft && $('amount').value === suggestedAmount) {
-        suggestedAmount = plan.amount ? (plan.amount/100).toFixed(2) : '';
+        suggestedAmount = scheduledNow(plan) && plan.amount ? (plan.amount/100).toFixed(2) : '';
         $('amount').value = suggestedAmount;
       }
+      wireMeter(c,'amount',row);
       wireScope('category','amount',row);
     };
     $('category').onchange();

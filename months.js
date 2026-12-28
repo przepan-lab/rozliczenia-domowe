@@ -6,6 +6,7 @@ let chartScope = 'all';
 
 function validatePeriods(data, validMonth) {
   validateSchedules(data,validMonth,cats.length);
+  checkUsage(data);
   if (data.closedThrough !== undefined && !validMonth(data.closedThrough)) {
     throw Error('Niepoprawna data zamknięcia.');
   }
@@ -46,7 +47,7 @@ function firstOpen() {
 function missingBills() {
   const present = new Set(monthly().map(b => b.c));
   const pending = pendingCategories();
-  return cats.map((_,c) => c).filter(c => schedule(c).mode !== "optional" && !pending.includes(c) && !present.has(c) && !db.skipped?.[month]?.includes(c));
+  return cats.map((_,c) => c).filter(c => scheduledNow(schedule(c)) && !pending.includes(c) && !present.has(c) && !db.skipped?.[month]?.includes(c));
 }
 
 function openBillMenu(arg) {
@@ -62,7 +63,7 @@ function openBillMenu(arg) {
     ? 'Cofnij oznaczenie „Bez rachunku”' : 'Bez rachunku';
   const previous = previousBills(category,shiftMonth(month,-1));
   $('copyBill').hidden = !previous.length;
-  $('skipBill').hidden = schedule(category).mode === 'optional' && !db.skipped?.[month]?.includes(category);
+  $('skipBill').hidden = !scheduledNow(schedule(category)) && !db.skipped?.[month]?.includes(category);
   menu.returnValue = '';
   menu.onclose = () => {
     try {
@@ -155,7 +156,7 @@ function reopenPeriod() {
 function emptyBill(c) {
   const skipped = db.skipped?.[month]?.includes(c);
   const optional = schedule(c).mode === 'optional';
-  const status = pendingCategories().includes(c) ? 'Do potwierdzenia' : optional ? 'Nieregularny' : skipped ? 'Bez rachunku' : 'Brak rachunku';
+  const status = pendingCategories().includes(c) ? 'Do potwierdzenia' : optional ? 'Nieregularny' : !scheduledNow(schedule(c)) ? 'Poza terminem' : skipped ? 'Bez rachunku' : 'Brak rachunku';
   return '<tr><td>' + cats[c] + '</td><td colspan="5" class="muted">' + status +
     '</td><td><div class="bill-buttons">' + action('Dodaj', 'add', c) + '</div></td></tr>';
 }
@@ -212,5 +213,5 @@ function comparison() {
     '<p class="muted">Uwzględniono też otwarte miesiące. Kreska oznacza brak danych. Rok zmienisz wyborem miesiąca.</p></div>' +
     table(['Miesiąc','Koszty','<span class="dot current"></span>' + year,
       '<span class="dot previous"></span>' + (year - 1),'Zmiana'], rows);
-  return panel('Koszty roczne', filters, content);
+  return panel('Koszty roczne', filters, content)+costStructure(year)+meterReport(year);
 }

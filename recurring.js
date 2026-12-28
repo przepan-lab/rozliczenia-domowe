@@ -2,6 +2,16 @@
 
 const modeNames = {fixed:'Stała kwota', variable:'Zmienna kwota', optional:'Nieregularny'};
 
+const frequencies = new Map([[1,'Co miesiąc'],[2,'Co 2 miesiące'],[3,'Co kwartał'],[6,'Co pół roku'],[12,'Co rok']]);
+
+function scheduledNow(plan,period = month) {
+  if (plan.mode === 'optional') return false;
+  if (!plan.interval) return true;
+  const [year,m] = period.split('-').map(Number);
+  const [firstYear,firstMonth] = plan.m.split('-').map(Number);
+  return ((year-firstYear)*12+m-firstMonth) % plan.interval === 0;
+}
+
 function validateSchedules(data, validMonth, count) {
   if (data.schedules === undefined) return;
   const seen = new Set();
@@ -9,7 +19,7 @@ function validateSchedules(data, validMonth, count) {
   for (const row of data.schedules) {
     const key = row.c + '/' + row.m;
     if (!Number.isInteger(row.c) || row.c < 0 || row.c >= count || !validMonth(row.m) ||
-        seen.has(key) || !Object.hasOwn(modeNames,row.mode) ||
+        (row.interval !== undefined && !frequencies.has(row.interval)) || seen.has(key) || !Object.hasOwn(modeNames,row.mode) ||
         (row.mode === 'fixed' && (!Number.isSafeInteger(row.amount) || row.amount <= 0 ||
           row.amount > (data.fund ? 1e11 : 1e10)))) {
       throw Error('Błędna stawka płatności cyklicznej.');
@@ -44,8 +54,9 @@ function schedule(c, period = month) {
   return {mode:(db.location === 'ursus' ? c < 2 : expected.includes(c)) ? 'variable' : 'optional'};
 }
 
-function setSchedule(data,c,m,mode,amount,funding) {
+function setSchedule(data,c,m,mode,amount,funding,interval=1) {
   const row = {c,m,mode};
+  if (mode !== 'optional' && interval !== 1) row.interval = interval;
   if (mode === 'fixed') row.amount = amount;
   if (data.fund && mode === 'fixed' && funding) Object.assign(row,fundingData(funding));
   data.schedules = (data.schedules || []).filter(r => r.c !== c || r.m !== m)
@@ -64,7 +75,10 @@ function recurringSettings() {
     const plan = schedule(c);
     const history = (db.schedules || []).filter(r => r.c === c);
     const info = db.fund && fundingLabel(plan) ? '<div class="muted">'+fundingLabel(plan)+'</div>' : '';
-    const label = r => r.mode === 'fixed' && r.amount ? money(r.amount) : modeNames[r.mode];
+    const label = r => {
+      const rate = r.mode === 'fixed' && r.amount ? money(r.amount) : modeNames[r.mode];
+      return r.mode === 'optional' ? rate : rate+' · '+frequencies.get(r.interval || 1);
+    };
     if (!db.fund && [5,6,9].includes(c)) {
       const prior = latestBill(c,history.length ? shiftMonth(history[0].m,-1) : month);
       if (prior) history.unshift({m:prior.m,mode:'fixed',amount:prior.amount});
@@ -85,13 +99,15 @@ function planEditor(c) {
   modal(expenseNames()[c]+' · płatności',inp('since','Obowiązuje od','month',month,
     'min="'+(db.fund ? start : firstOpen())+'"')+
     sel('mode','Tryb',modes,current.mode)+
+    sel('frequency','Częstotliwość',[...frequencies],current.interval || 1)+
     (db.fund ? fundingField(current) : '')+
     inp('rateValue','Kwota (zł)','number',amount ? amount/100 : '',
       'min="0.01" step="0.01" max="'+(db.fund ? 1e9 : 1e8)+'"')+
     '<p class="muted">Zmiana dotyczy propozycji do kolejnej zaplanowanej stawki. Wpisane rachunki zachowają swoje kwoty.</p>', () => {
-      commit(data => setSchedule(data,c,$('since').value,$('mode').value,Math.round(100*$('rateValue').value),db.fund ? $('funding').value : undefined));
+      commit(data => setSchedule(data,c,$('since').value,$('mode').value,Math.round(100*$('rateValue').value),db.fund ? $('funding').value : undefined,Number($('frequency').value || 1)));
     });
   function toggle() {
+    $('frequency').parentElement.hidden = $('mode').value === 'optional';
     const field = $('rateValue');
     field.disabled = $('mode').value !== 'fixed';
     field.parentElement.hidden = field.disabled;
@@ -105,7 +121,7 @@ function pendingCategories() {
   if (!db.fund && isClosed()) return [];
   return expenseNames().map((_,c) => c).filter(c => {
     const plan = schedule(c);
-    return plan.mode === 'fixed' && plan.amount && !previousBills(c,month).length &&
+    return scheduledNow(plan) && plan.mode === 'fixed' && plan.amount && !previousBills(c,month).length &&
       !(db.fund ? db.omitted : db.skipped)?.[month]?.includes(c);
   });
 }
@@ -195,7 +211,7 @@ function saveScheduleChoice(data,item,original,choice) {
   const plan = schedule(item.c);
   if (plan.mode !== 'fixed') return;
   if (choice === 'future') {
-    setSchedule(data,item.c,month,'fixed',item.amount,db.fund ? fundingValue(item) : undefined);
+    setSchedule(data,item.c,month,'fixed',item.amount,db.fund ? fundingValue(item) : undefined,plan.interval);
   } else if (!plan.m) {
     const originalAmount = original?.c === item.c ? original.amount : item.amount;
     setSchedule(data,item.c,month,'fixed',plan.amount ?? originalAmount);

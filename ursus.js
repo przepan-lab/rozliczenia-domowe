@@ -102,7 +102,7 @@ function billRows() {
     const items = previousBills(c,month);
     const status = db.skipped?.[month]?.includes(c) ? 'Bez rachunku' :
       pendingCategories().includes(c) ? 'Do potwierdzenia' :
-      schedule(c).mode === 'optional' ? 'Nieregularny' : 'Brak rachunku';
+      schedule(c).mode === 'optional' ? 'Nieregularny' : scheduledNow(schedule(c)) ? 'Brak rachunku' : 'Poza terminem';
     if (items.length) {
       return items.map((b,i) => '<tr><td>'+name+'<div class="muted">'+esc(b.desc)+'</div></td>'+
         num(b.amount)+'<td><div class="entry-actions">'+action('Edytuj','edit',b.id)+
@@ -111,7 +111,7 @@ function billRows() {
     return '<tr><td>'+name+'</td>'+
       '<td class="muted">'+status+'</td><td>'+action('Dodaj','add',c)+'</td></tr>';
   }).join('');
-  return '<div class="entries">'+panel('Rachunki',action('Raport dla Kazimierza','report'),
+  return '<div class="entries">'+panel('Rachunki','<div class="btns">'+action('Raport dla Kazimierza','report')+copyButton(0)+'</div>',
     table(['Kategoria','Kwota',''],rows))+'</div>';
 }
 
@@ -132,11 +132,12 @@ function render() {
     renderMonthPicker();
   }
   $('heading').textContent = monthName();
-  const pages = ['Rozliczenie','Przelewy','Ustawienia','Analizy'];
+  const pages = ['Rozliczenie','Przelewy','Historia','Ustawienia','Analizy'];
   $('nav').innerHTML = pages.map(n => action(n,'page',n,n===page ? 'active' : '')).join('');
   const summary = summaryCards(totals(month));
   const views = {
     Rozliczenie: () => summary + periodBar() + pendingPanel() + billRows() + transfers(),
+    Historia: historyView,
     Przelewy: () => summary + transfers(),
     Ustawienia: () => recurringSettings(),
     Analizy: () => comparison()
@@ -147,10 +148,11 @@ function render() {
 function bill(original,c,draft) {
   const source = original || draft;
   modal(cats[c]+' · '+monthName(),'<input type="hidden" id="cat" value="'+c+'">'+
-    amountField(source?.amount)+description(source)+scopeControl()+
+    amountField(source?.amount)+description(source)+meterFields(original)+scopeControl()+
     (original ? action('Usuń rachunek','removeBill',original.id,'danger') : ''), () => {
     const item = {id:original?.id || crypto.randomUUID(),c,m:month,
       amount:Math.round(100*$('amt').value),desc:$('desc').value.trim()};
+    readMeter(item);
     if (c === 3 && !item.desc) throw Error('Opisz wydatek w kategorii Inne.');
     commit(data => {
       saveScheduleChoice(data,item,original,$('scope').value);
@@ -158,6 +160,7 @@ function bill(original,c,draft) {
       data.bills = data.bills.filter(b => b.id !== item.id).concat(item);
     });
   });
+  wireMeter(c,'amt',original);
   wireScope('cat','amt',original);
 }
 

@@ -19,7 +19,7 @@ function report(i){
 function overview(){
  const bills=monthly(),sum=bills.reduce((a,b)=>a+b.amount,0);
  let cards='<div class="card"><h3>Koszty Domu</h3><div class="amount">'+money(sum)+'</div><p class="muted">Rachunki za '+monthName()+'</p></div>';
- for(const i of [2,0]){const s=balance(db,month,i);cards+='<div class="card"><h3>'+esc(people[i])+'</h3><div class="amount">'+money(Math.abs(s.total))+'</div><p class="muted">'+(s.total<0?'Do zwrotu od rozliczającego':s.total?'Do wpłaty':'Rozliczono')+'</p><div class="btns">'+action('Raport','report',i)+action('Wpłata / zwrot','pay',i)+'</div></div>'}
+ for(const i of [2,0]){const s=balance(db,month,i);cards+='<div class="card"><h3>'+esc(people[i])+'</h3><div class="amount">'+money(Math.abs(s.total))+'</div><p class="muted">'+(s.total<0?'Do zwrotu od rozliczającego':s.total?'Do wpłaty':'Rozliczono')+'</p><div class="btns">'+action('Raport','report',i)+copyButton(i)+action('Wpłata / zwrot','pay',i)+'</div></div>'}
  let rows='';
  for(let c=0;c<cats.length;c++){
  const items=bills.filter(b=>b.c===c);
@@ -44,9 +44,9 @@ function render(){
  $('historyScope').options[0].textContent='Dom + wszystkie rodziny';
  for(const option of Array.from($('historyScope').options).slice(1))option.textContent='Dom + '+people[option.value];
 
- const pages=['Rozliczenie','Przelewy','Ustawienia','Analizy'];$('nav').innerHTML=pages.map(n=>action(n,'page',n,n===page?'active':'')).join('');
+ const pages=['Rozliczenie','Przelewy','Historia','Ustawienia','Analizy'];$('nav').innerHTML=pages.map(n=>action(n,'page',n,n===page?'active':'')).join('');
  $('heading').textContent=page==='Rozliczenie'?monthName().replace(/^./,x=>x.toUpperCase()):page;
- const views = {Rozliczenie:overview, Przelewy:transfers, Ustawienia:settings, Analizy:comparison};
+ const views = {Rozliczenie:overview, Historia:historyView, Przelewy:transfers, Ustawienia:settings, Analizy:comparison};
  const bar = page === 'Rozliczenie' || (isClosed() && page !== 'Analizy') ? periodBar() : '';
  $('view').innerHTML = bar + (page==='Rozliczenie' ? pendingPanel() : '') + views[page]();
  if (page === 'Analizy') $('chartScope').onchange = event => {
@@ -64,9 +64,10 @@ function bill(b,c,draft){
  const source=b??draft;
  const category=b?.c??c??0,defaults=i=>effective(db.config[i],month);
  const s=source?.override??defaults(category);
- modal(b?'Szczegóły rachunku':'Nowy rachunek',sel('cat','Kategoria',cats.map((n,i)=>[i,n]),category)+moneyField(source?.amount)+scopeControl()+'<label>Opis<input id="desc" maxlength="500" value="'+esc(source?.desc??'')+'"></label><div id="split">'+ruleFields(s)+'</div><p class="muted" id="calculation"></p>'+(b?action('Usuń rachunek','delBill',b.id,'danger'):''),()=>{
+ modal(b?'Szczegóły rachunku':'Nowy rachunek',sel('cat','Kategoria',cats.map((n,i)=>[i,n]),category)+moneyField(source?.amount)+meterFields(b)+scopeControl()+'<label>Opis<input id="desc" maxlength="500" value="'+esc(source?.desc??'')+'"></label><div id="split">'+ruleFields(s)+'</div><p class="muted" id="calculation"></p>'+(b?action('Usuń rachunek','delBill',b.id,'danger'):''),()=>{
  const c=+$('cat').value,desc=$('desc').value.trim();if(c===10&&!desc)throw Error('Wpisz opis wydatku INNE dom.');
  const value={id:b?.id??crypto.randomUUID(),m:month,c,desc,amount:Math.round(+$('amt').value*100)};
+ readMeter(value);
  const cfg=ruleValue(),def=defaults(c);if(cfg.rule!==def.rule||cfg.payer!==def.payer||(cfg.rule==='own'&&String(def.weights)!==String(cfg.weights)))value.override=cfg;
  commit(d=>{
  saveScheduleChoice(d,value,b,$('scope').disabled?'once':$('scope').value);
@@ -74,7 +75,7 @@ function bill(b,c,draft){
  if(d.skipped?.[month]) d.skipped[month]=d.skipped[month].filter(i=>i!==c)});
  });
  function calc(){try{const d=detail(db,{m:month,c:+$('cat').value,amount:Math.round(+$('amt').value*100),override:ruleValue()});$('calculation').textContent=people.map((p,i)=>p+' '+d.w[i]+'/'+d.t+' = '+money(d.shares[i])).join(' · ')}catch{$('calculation').textContent='Sprawdź proporcje.'}}
- function setup(){wireScope('cat','amt',b);wireRules();$('split').oninput=calc;calc()}
+ function setup(){wireMeter(+$('cat').value,'amt',b);wireScope('cat','amt',b);wireRules();$('split').oninput=calc;calc()}
  $('amt').addEventListener('input',calc);
  $('cat').onchange=()=>{$('split').innerHTML=ruleFields(defaults(+$('cat').value));setup()};setup();
 }
