@@ -47,6 +47,29 @@ function missingBills() {
   return expected.filter(c => !present.has(c) && !db.skipped?.[month]?.includes(c));
 }
 
+function openBillMenu(arg) {
+  if (isClosed()) return;
+  const category = Number(arg);
+  if (arg === '' || !expected.includes(category)) {
+    bill(null, category);
+    return;
+  }
+  const menu = $('billMenu');
+  $('billMenuTitle').textContent = cats[category] + ' · ' + monthName();
+  $('skipBill').textContent = db.skipped?.[month]?.includes(category)
+    ? 'Cofnij oznaczenie „Bez rachunku”' : 'Bez rachunku';
+  menu.returnValue = '';
+  menu.onclose = () => {
+    try {
+      if (menu.returnValue === 'enter') bill(null, category);
+      if (menu.returnValue === 'skip') toggleSkipped(category);
+    } catch (error) {
+      alert(error.message);
+    }
+  };
+  menu.showModal();
+}
+
 function toggleSkipped(category) {
   commit(data => {
     data.skipped ??= {};
@@ -77,7 +100,7 @@ function periodBar() {
   }
   const checks = isClosed() ? '' : missingBills().map(c =>
     '<div class="check-line"><span>' + cats[c] + '</span>' +
-    action('Dodaj', 'add', c) + action('Bez rachunku', 'skip', c) + '</div>'
+    action('Dodaj', 'add', c) + '</div>'
   ).join('');
   const checklist = checks ? '<details class="checklist"><summary>Sprawdź brakujące pozycje</summary>' + checks + '</details>' : '';
   return '<div class="period-bar"><div><strong>' + label + '</strong><p class="muted">' +
@@ -111,9 +134,8 @@ function emptyBill(c) {
   const skipped = db.skipped?.[month]?.includes(c);
   const optional = !expected.includes(c);
   const status = optional ? 'Nieregularny' : skipped ? 'Bez rachunku' : 'Brak rachunku';
-  const skip = optional ? '' : action(skipped ? 'Cofnij' : 'Bez rachunku', 'skip', c);
   return '<tr><td>' + cats[c] + '</td><td colspan="5" class="muted">' + status +
-    '</td><td><div class="bill-buttons">' + action('Dodaj', 'add', c) + skip + '</div></td></tr>';
+    '</td><td><div class="bill-buttons">' + action('Dodaj', 'add', c) + '</div></td></tr>';
 }
 
 function annualCosts(year) {

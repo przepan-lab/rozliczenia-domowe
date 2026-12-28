@@ -8,7 +8,7 @@ let raw=localStorage.getItem(key),db;
 try{db=raw?validate(JSON.parse(raw)):initial()}catch{alert('Nie udało się odczytać danych. Wczytaj poprawną kopię.');db=initial()}
 let month=start,page='Rozliczenie',saveForm;
 function commit(fn){if(localStorage.getItem(key)!==raw)throw Error('Dane zmieniły się w innej karcie. Odśwież stronę przed zapisem.');const next=structuredClone(db);fn(next);validate(next);checkLock(db,next);const json=JSON.stringify(next);localStorage.setItem(key,json);raw=json;db=next;render();window.dispatchEvent(new Event('settlementchange'))}
-const edits = new Set(['pay','editPay','add','edit','skip','config','res']);
+const edits = new Set(['pay','editPay','add','edit','config','res']);
 const action=(label,fn,arg='',style='')=>isClosed() && edits.has(fn) ? '' : '<button type="button" class="'+style+'" data-fn="'+fn+'" data-arg="'+esc(arg)+'">'+esc(label)+'</button>';
 const opts=(pairs,val)=>pairs.map(([v,t])=>'<option value="'+esc(v)+'" '+(String(v)===String(val)?'selected':'')+'>'+esc(t)+'</option>').join('');
 const sel=(id,label,pairs,val)=>'<label>'+label+'<select id="'+id+'">'+opts(pairs,val)+'</select></label>';
@@ -93,9 +93,10 @@ function payment(i,p){
 const from=()=>inp('from','Obowiązuje od miesiąca','month',month,'min="2026-11"');
 function replaceAt(list,entry){return [...list.filter(s=>s.m!==entry.m),entry]}
 const actions={
- close:closePeriod, reopen:reopenPeriod, go:selectMonth, skip:c=>toggleSkipped(+c),
+ close:closePeriod, reopen:reopenPeriod, go:selectMonth,
  page:n=>{page=n;render()},report:i=>modal('Raport miesięczny',report(+i),()=>{$('printout').innerHTML=report(+i);window.print()},'Drukuj / zapisz PDF'),
- add:c=>bill(null,c===''?0:+c),edit:id=>bill(db.bills.find(b=>b.id===id)),pay:i=>payment(+i),editPay:id=>{const p=db.payments.find(p=>p.id===id);payment(p.person,p)},
+ add:openBillMenu,
+ edit:id=>bill(db.bills.find(b=>b.id===id)),pay:i=>payment(+i),editPay:id=>{const p=db.payments.find(p=>p.id===id);payment(p.person,p)},
  res:()=>{const groups=effective(db.residents,month).groups;modal('Skład rodzin',from()+people.map((p,i)=>'<label>'+esc(p)+' · jedna osoba w wierszu<textarea id="g'+i+'">'+esc(groups[i].join('\n'))+'</textarea></label>').join(''),()=>{const m=$('from').value,groups=people.map((_,i)=>$('g'+i).value.split('\n').map(s=>s.trim()).filter(Boolean));commit(d=>{d.residents=replaceAt(d.residents,{m,groups})})})},
  config:c=>{const cfg=effective(db.config[c],month);modal(cats[c]+' · zasady',from()+ruleFields(cfg),()=>{const entry={m:$('from').value,...ruleValue()};commit(d=>{d.config[c]=replaceAt(d.config[c],entry)})});wireRules()},
  delBill:id=>remove('bills',id),delPay:id=>remove('payments',id)

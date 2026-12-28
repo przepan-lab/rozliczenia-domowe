@@ -42,3 +42,8 @@
 .check-line{display:flex;align-items:center;gap:6px;margin-top:8px;border-top:1px solid #c9e2d9;padding-top:8px}
 .check-line span{flex:1}
 .check-line button{font-size:13px;padding:7px}
+
+#billMenu{max-width:min(360px,92vw);padding:20px}
+#billMenu form{display:grid;gap:8px;margin-top:16px}
+#billMenu button{min-height:44px;font-size:15px}
+#billMenu button[value="cancel"]{border-color:transparent;color:#556b72}
