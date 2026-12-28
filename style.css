@@ -12,3 +12,33 @@
 .version-row {border-top:1px solid #ccd7da;padding-top:12px}
 .version-row strong {width:100%}
 .version-row a {color:#166358}
+.period-bar,.bill-buttons{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.period-bar{justify-content:space-between;margin:0 0 16px;padding:14px 18px;background:#e4f2ee;color:#164f47;border:1px solid #c9e2d9;border-radius:12px}
+.period-bar>div{flex:1 1 270px}
+.period-bar strong{font-size:16px}
+.bill-buttons{justify-content:flex-end}
+.chart-note{padding:16px 20px}
+.chart-bars{width:32%;min-width:110px}
+.cost-bar{height:9px;border-radius:0 4px 4px 0}
+.cost-bar+.cost-bar{margin-top:3px}
+.dot{display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:50%}
+.current{background:#167569}
+.previous{background:#d09342}
+.annual-total{font-weight:700;background:#edf5f2}
+.panelhead:has(#chartScope){flex-wrap:wrap}
+#chartScope{min-width:145px}
+@media(max-width:700px){
+ nav{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+ nav button{border-color:#d6dfe0}
+ .period-bar{padding:12px}
+ .chart-note{padding:12px}
+ .chart-bars{min-width:72px;width:22%}
+ .panel:has(#chartScope) table{min-width:510px}
+ .sync{margin-bottom:12px}
+}
+
+.checklist{margin-top:8px;font-size:14px;max-width:510px}
+.checklist summary{cursor:pointer;font-weight:600}
+.check-line{display:flex;align-items:center;gap:6px;margin-top:8px;border-top:1px solid #c9e2d9;padding-top:8px}
+.check-line span{flex:1}
+.check-line button{font-size:13px;padding:7px}

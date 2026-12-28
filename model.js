@@ -35,6 +35,7 @@ function validate(d){
  for(const [a,test] of [[d.bills,b=>int(b.c)&&b.c>=0&&b.c<cats.length&&amt(b.amount)&&typeof b.desc==='string'&&(!b.override||setting(b.override))],[d.payments,p=>[0,2].includes(p.person)&&amt(Math.abs(p.amount))&&/^\d{4}-\d{2}-\d{2}$/.test(p.date)]]){
  if(!Array.isArray(a)||new Set(a.map(x=>x.id)).size!==a.length||!a.every(x=>typeof x.id==='string'&&month(x.m)&&test(x)))throw Error('Niepoprawne wpisy.');
  }
+ validatePeriods(d, month);
  for(const b of d.bills)detail(d,b);
  return d;
 }
