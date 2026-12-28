@@ -4,6 +4,8 @@
   const clientId = '718099948787-5e7gcpf6tp7d053500lntj6gnfsfcgd8.apps.googleusercontent.com';
   const scope = 'https://www.googleapis.com/auth/drive.appdata';
   const projectNumber = clientId.split('-')[0];
+  const isFund = document.body.dataset.fund === 'czarnocin';
+  const fileName = isFund ? 'czarnocin.json' : 'rozliczenia-domowe.json';
   const baseKey = key + ':drive-base';
   const button = $('connectDrive');
   const dialog = $('versions');
@@ -81,7 +83,7 @@
   async function currentVersions() {
     const params = new URLSearchParams({
       spaces: 'appDataFolder',
-      q: "name = 'rozliczenia-domowe.json' and trashed = false",
+      q: "name = '" + fileName + "' and trashed = false",
       fields: 'nextPageToken,incompleteSearch,files(id,createdTime,appProperties)',
       pageSize: '100'
     });
@@ -101,7 +103,7 @@
 
   async function upload(data, parents) {
     const meta = {
-      name: 'rozliczenia-domowe.json',
+      name: fileName,
       parents: ['appDataFolder'],
       mimeType: 'application/json',
       appProperties: Object.fromEntries(parents.map((file, i) => ['parent' + i, file.id]))
@@ -116,6 +118,7 @@
   }
 
   function summary(data) {
+    if (isFund) return fundSummary(data);
     return data.bills.length + ' rachunków, ' + data.payments.length + ' przelewów';
   }
 
@@ -133,7 +136,7 @@
         const download = document.createElement('a');
         download.href = URL.createObjectURL(new Blob([JSON.stringify(data)], {type:'application/json'}));
         urls.push(download.href);
-        download.download = 'Dom-kopia-' + today() + '-' + index + '.json';
+        download.download = backupPrefix + 'kopia-' + today() + '-' + index + '.json';
         download.textContent = 'Pobierz kopię';
         const use = document.createElement('button');
         use.textContent = 'Wybierz';

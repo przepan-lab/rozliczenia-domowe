@@ -63,7 +63,7 @@ function historySheet(data, persons) {
  for(const i of persons)section(people[i]+' · rozliczenie (zł)',i);
  return '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="48" customWidth="1"/><col min="2" max="'+(months.length+1)+'" width="15" customWidth="1"/></cols><sheetData>'+rows.join('')+'</sheetData></worksheet>';
 }
-async function historyWorkbook(data, persons) {
+async function historyWorkbook(data, persons, sheet = historySheet, title = 'Historia Domu') {
  const files=new Map();
  const ns='http://schemas.openxmlformats.org/';
  const office=ns+'officeDocument/2006/relationships';
@@ -72,10 +72,10 @@ async function historyWorkbook(data, persons) {
  const types=[['/xl/workbook.xml','sheet.main'],['/xl/worksheets/sheet1.xml','worksheet'],['/xl/styles.xml','styles']];
  files.set('[Content_Types].xml','<Types xmlns="'+ns+'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'+types.map(([path,t])=>'<Override PartName="'+path+'" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.'+t+'+xml"/>').join('')+'</Types>');
  files.set('_rels/.rels',rels([['rId1','officeDocument','xl/workbook.xml']]));
- files.set('xl/workbook.xml','<workbook xmlns="'+main+'" xmlns:r="'+office+'"><sheets><sheet name="Historia Domu" sheetId="1" r:id="rId1"/></sheets></workbook>');
+ files.set('xl/workbook.xml','<workbook xmlns="'+main+'" xmlns:r="'+office+'"><sheets><sheet name="'+title+'"  sheetId="1" r:id="rId1"/></sheets></workbook>');
  files.set('xl/_rels/workbook.xml.rels',rels([['rId1','worksheet','worksheets/sheet1.xml'],['rId2','styles','styles.xml']]));
  files.set('xl/styles.xml','<styleSheet xmlns="'+main+'"><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF164E55"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="5"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf numFmtId="4" applyNumberFormat="1"/><xf fontId="2" numFmtId="4" applyNumberFormat="1" applyFont="1"/><xf fontId="2" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
- files.set('xl/worksheets/sheet1.xml',historySheet(data,persons));
+ files.set('xl/worksheets/sheet1.xml',sheet(data,persons));
  return zipWorkbookFiles(files);
 }
 
