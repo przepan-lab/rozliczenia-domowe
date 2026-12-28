@@ -41,7 +41,7 @@ function schedule(c, period = month) {
     const last = latestBill(c,shiftMonth(period,-1));
     return {mode:'fixed',amount:last?.amount};
   }
-  return {mode:expected.includes(c) ? 'variable' : 'optional'};
+  return {mode:(db.location === 'ursus' ? c < 2 : expected.includes(c)) ? 'variable' : 'optional'};
 }
 
 function setSchedule(data,c,m,mode,amount,funding) {

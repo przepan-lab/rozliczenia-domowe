@@ -23,7 +23,7 @@ function validatePeriods(data, validMonth) {
 function lockedPart(data, end) {
   const prior = rows => rows.filter(row => row.m <= end);
   return JSON.stringify([
-    prior(data.schedules || []), prior(data.bills), prior(data.payments), prior(data.residents), data.config.map(prior),
+    prior(data.schedules || []), prior(data.bills), prior(data.payments), prior(data.residents || []), data.config?.map(prior),
     Object.entries(data.skipped || {}).filter(([period]) => period <= end)
   ]);
 }
@@ -40,7 +40,7 @@ function isClosed() {
 }
 
 function firstOpen() {
-  return db.closedThrough ? shiftMonth(db.closedThrough, 1) : start;
+  return db.closedThrough ? shiftMonth(db.closedThrough, 1) : (db.location === 'ursus' ? db.from : start);
 }
 
 function missingBills() {
@@ -146,7 +146,7 @@ function reopenPeriod() {
   if (month !== db.closedThrough) return;
   if (confirm('Otworzyć ' + monthName() + '? Korekty mogą zmienić późniejsze salda.')) {
     commit(data => {
-      if (month === start) delete data.closedThrough;
+      if (month === (db.location === 'ursus' ? db.from : start)) delete data.closedThrough;
       else data.closedThrough = shiftMonth(month, -1);
     });
   }
@@ -195,7 +195,7 @@ function comparison() {
     if (value === null) return '';
     return '<div class="cost-bar ' + css + '" style="width:' + (value / peak * 100) + '%"></div>';
   }
-  const filters = sel('chartScope', 'Koszty', [['all','Cały Dom'], ...personOpts], chartScope);
+  const filters = db.location === 'ursus' ? '' : sel('chartScope', 'Koszty', [['all','Cały Dom'], ...personOpts], chartScope);
   const summary = count ? 'Zmiana rok do roku dla wspólnych miesięcy (' + count + ') · ' +
     change(common(now), common(prior)) : 'Porównanie będzie dostępne po wpisaniu kosztów za te same miesiące w obu latach.';
   let rows = '';

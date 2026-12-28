@@ -5,7 +5,8 @@
   const scope = 'https://www.googleapis.com/auth/drive.appdata';
   const projectNumber = clientId.split('-')[0];
   const isFund = document.body.dataset.fund === 'czarnocin';
-  const fileName = isFund ? 'czarnocin.json' : 'rozliczenia-domowe.json';
+  const fileName = document.body.dataset.location === 'ursus' ? 'ursus.json'
+    : isFund ? 'czarnocin.json' : 'rozliczenia-domowe.json';
   const baseKey = key + ':drive-base';
   const button = $('connectDrive');
   const dialog = $('versions');
