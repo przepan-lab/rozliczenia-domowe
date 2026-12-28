@@ -52,6 +52,13 @@ function setSchedule(data,c,m,mode,amount,funding) {
     .concat(row).sort((a,b) => a.m.localeCompare(b.m) || a.c-b.c);
 }
 
+function planButton(c,name) {
+  if (!db.fund) return isClosed() ? '' : recurringButton('Ustaw','plan',c);
+  const label = esc('Ustaw płatność · '+name);
+  return '<button type="button" class="plan-edit" data-recurring="plan" data-category="'+c+
+    '" aria-label="'+label+'" title="'+label+'"><span>Ustaw</span></button>';
+}
+
 function recurringSettings() {
   const rows = expenseNames().map((name,c) => {
     const plan = schedule(c);
@@ -65,7 +72,7 @@ function recurringSettings() {
     const details = history.length ? '<details><summary>Historia stawek</summary>' +
       history.map(r => '<div>'+r.m+' · '+label(r)+'</div>').join('')+'</details>' : '';
     return '<tr><td>'+name+'</td><td>'+label(plan)+info+details+'</td><td>'+
-      (db.fund || !isClosed() ? recurringButton('Ustaw','plan',c) : '')+'</td></tr>';
+      planButton(c,name)+'</td></tr>';
   });
   return panel('Płatności cykliczne','',table(['Kategoria','Tryb lub stawka',''],rows.join('')));
 }
