@@ -1,4 +1,4 @@
-<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rozliczenia Domu</title><link rel="stylesheet" href="style.css?v=5"><body><header><div class="brand"><b class="logo">⌂</b> Rozliczenia Domu</div><div class="tools"><button id="exportHistory">Eksport XLSX</button><button id="backup">Zapisz kopię</button><button id="restore">Wczytaj kopię</button><input id="file" type="file" accept=".json" hidden></div></header><main><div class="locations"><a aria-current="page" href="./">Dom</a><a href="czarnocin.html">Czarnocin</a></div><div class="sync">
+<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rozliczenia Domu</title><link rel="stylesheet" href="style.css?v=6"><body><header><div class="brand"><b class="logo">⌂</b> Rozliczenia Domu</div><div class="tools"><button id="exportHistory">Eksport XLSX</button><button id="backup">Zapisz kopię</button><button id="restore">Wczytaj kopię</button><input id="file" type="file" accept=".json" hidden></div></header><main><div class="locations"><a aria-current="page" href="./">Dom</a><a href="czarnocin.html">Czarnocin</a></div><div class="sync">
 <button id="connectDrive" type="button">Połącz z Dyskiem Google</button>
 <span id="driveState" role="status">Zapis lokalny</span>
 <button id="disconnectDrive" hidden>Rozłącz</button>
@@ -18,6 +18,7 @@
   <h2 id="billMenuTitle"></h2>
   <form method="dialog">
     <button value="enter" class="primary">Wpisz rachunek</button>
+    <button value="copy" id="copyBill">Skopiuj z poprzedniego miesiąca</button>
     <button value="skip" id="skipBill">Bez rachunku</button>
     <button value="cancel">Anuluj</button>
   </form>
@@ -31,5 +32,5 @@
 <details id="manualBackup"><summary>Zapis ręczny</summary><label>Skopiuj pełną treść do pliku tekstowego i zapisz go z rozszerzeniem .json.<textarea id="backupText" readonly spellcheck="false"></textarea></label><button id="copyBackup">Kopiuj treść</button></details>
 <form method="dialog" class="actions"><button>Zamknij</button></form></dialog><dialog id="historyDialog" aria-labelledby="historyTitle"><h2 id="historyTitle">Historia rozliczeń w Excelu</h2><p>Każdy plik obejmuje wszystkie miesiące od listopada 2026 do ostatniego rachunku lub przelewu.</p>
 <label>Zakres raportu<select id="historyScope"><option value="all">Dom + wszystkie rodziny</option><option value="1">Dom + rodzina B</option><option value="2">Dom + rodzina C</option><option value="0">Dom + rodzina A</option></select></label>
-<p id="historyStatus" role="status"></p><form method="dialog" class="actions"><button>Zamknij</button><a id="historyDownload" class="primary" hidden>Pobierz XLSX</a></form></dialog><div id="printout"></div><script src="common.js?v=5"></script><script src="model.js?v=3"></script><script src="history.js?v=5"></script><script src="months.js?v=4"></script><script src="app.js?v=5"></script><script src="drive.js?v=5"></script>
+<p id="historyStatus" role="status"></p><form method="dialog" class="actions"><button>Zamknij</button><a id="historyDownload" class="primary" hidden>Pobierz XLSX</a></form></dialog><div id="printout"></div><script src="common.js?v=6"></script><script src="recurring.js?v=6"></script><script src="model.js?v=3"></script><script src="history.js?v=6"></script><script src="months.js?v=6"></script><script src="app.js?v=6"></script><script src="drive.js?v=6"></script>
 <script async defer src="https://accounts.google.com/gsi/client"></script></body></html>

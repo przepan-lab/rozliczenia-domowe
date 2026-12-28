@@ -47,6 +47,13 @@ function validate(data) {
         typeof r.desc === 'string' && typeof r.recipient === 'string');
     }
   }
+  validateSchedules(data,validMonth,categories.length);
+  if (data.omitted !== undefined) {
+    requireValid(data.omitted && typeof data.omitted === 'object' && !Array.isArray(data.omitted));
+    for (const [m,list] of Object.entries(data.omitted)) {
+      requireValid(validMonth(m) && Array.isArray(list) && list.every(c=>Number.isInteger(c) && categories[c]));
+    }
+  }
   return data;
 }
 
@@ -135,7 +142,9 @@ function ledger(type) {
   });
   const title = {bills:'Wydatki',payments:'Historia wpłat',interest:'Odsetki bankowe'}[type];
   const add = type==='payments' ? '' : button(type==='bills'?'Dodaj wydatek':'Dodaj odsetki',type);
-  return panel(title,add,rows.length ? table(['Data','Opis','Kwota',''],rows.join('')) :
+  const copy = type==='bills' && db.bills.some(b => b.m===shiftMonth(month,-1))
+    ? button('Skopiuj z poprzedniego miesiąca','copyExpense') : '';
+  return panel(title,copy ? '<div class="btns">'+add+copy+'</div>' : add,rows.length ? table(['Data','Opis','Kwota',''],rows.join('')) :
     '<p class="empty">Brak wpisów w tym miesiącu.</p>');
 }
 
@@ -163,7 +172,7 @@ function analytics() {
 }
 
 function settings() {
-  return panel('Rodziny',button('Zmień nazwy','names'),'<div class="chart-note">'+db.families.map(esc).join(' · ')+'</div>')+
+  return recurringSettings()+panel('Rodziny',button('Zmień nazwy','names'),'<div class="chart-note">'+db.families.map(esc).join(' · ')+'</div>')+
     panel('Składka na rodzinę',button('Ustaw stawkę','rate'),table(['Od miesiąca','Kwota'],
       db.rates.map(r=>'<tr><td>'+r.m+'</td>'+num(r.amount)+'</tr>').join(''))+
       '<p class="chart-note muted">Salda składek liczymy od listopada 2026. Wcześniejsze wpłaty wchodzą do salda konta.</p>');
@@ -174,25 +183,27 @@ function render() {
   $('heading').textContent = new Date(month+'-15T12:00:00').toLocaleDateString('pl-PL',{year:'numeric',month:'long'});
   const views = [overview,()=>familiesTable()+ledger('payments'),()=>ledger('bills'),analytics,settings];
   const intro = raw ? '' : '<div class="period-bar"><span>Na pierwszym urządzeniu wczytaj historię. Na kolejnych połącz się z Dyskiem Google.</span>'+button('Importuj JSON','import')+'</div>';
-  $('view').innerHTML = intro + views[tabs.indexOf(page)]();
+  $('view').innerHTML = intro + (page===tabs[0] || page===tabs[2] ? pendingPanel() : '') + views[tabs.indexOf(page)]();
 }
 
 function amountInput(value,minimum='0.01') {
   return inp('amount','Kwota (zł)','number',value===undefined?'':value/100,'step="0.01" min="'+minimum+'"');
 }
 
-function entry(type,id) {
-  const row = db[type].find(r=>r.id===id);
+function entry(type,id,draft) {
+  const row = id ? db[type].find(r=>r.id===id) : undefined;
+  const source = row ?? draft;
   const date = row ? row.date || '' : today().startsWith(month) ? today() : '';
   let fields = '<label>Data operacji (opcjonalna)<input type="date" id="date" value="'+esc(date)+
     '" min="'+month+'-01" max="'+new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).toISOString().slice(0,10)+'"></label>';
   if (type==='payments') fields += sel('person','Rodzina',db.families.map((n,i)=>[i,n]),row?.person);
   if (type==='bills') {
-    fields += sel('category','Kategoria',categories.map((n,i)=>[i,n]),row?.c) +
-      '<label>Opis<textarea id="description">'+esc(row?.desc||'')+'</textarea></label>'+
-      '<label>Odbiorca zwrotu (opcjonalnie)<input id="recipient" value="'+esc(row?.recipient||'')+'"></label>';
+    fields += sel('category','Kategoria',categories.map((n,i)=>[i,n]),source?.c) +
+      '<label>Opis<textarea id="description">'+esc(source?.desc||'')+'</textarea></label>'+
+      '<label>Odbiorca zwrotu (opcjonalnie)<input id="recipient" value="'+esc(source?.recipient||'')+'"></label>';
   }
-  fields += amountInput(row?.amount);
+  fields += amountInput(source?.amount);
+  if (type==='bills') fields += scopeControl();
   if (row) fields += '<button type="button" id="remove" class="danger">Usuń wpis</button>';
   modal(types[type]+' · '+month,fields,()=>{
     const item = {id:id||crypto.randomUUID(),m:month,amount:Math.round(100*Number($('amount').value))};
@@ -203,8 +214,19 @@ function entry(type,id) {
       item.desc = $('description').value.trim();
       item.recipient = $('recipient').value.trim();
     }
-    commit(d=>{d[type]=d[type].filter(r=>r.id!==id);d[type].push(item)});
+    commit(d=>{
+      if (type==='bills') {
+        saveScheduleChoice(d,item,row,$('scope').disabled?'once':$('scope').value);
+        if (d.omitted?.[month]) d.omitted[month]=d.omitted[month].filter(c=>c!==item.c);
+      }
+      d[type]=d[type].filter(r=>r.id!==id);
+      d[type].push(item);
+    });
   });
+  if (type==='bills') {
+    $('category').onchange = () => wireScope('category','amount',row);
+    $('category').onchange();
+  }
   if (row) $('remove').onclick = () => {
     if (!confirm('Usunąć wpis na '+money(row.amount)+'?')) return;
     try {
@@ -221,6 +243,14 @@ document.addEventListener('click', event => {
   if (task==='tab') {page=tabs[Number(id)];render();}
   if (task==='import') $('file').click();
   if (Object.hasOwn(types,task)) entry(task,id);
+  if (task==='copyExpense') {
+    const bills = db.bills.filter(b => b.m===shiftMonth(month,-1));
+    const choices = bills.map((b,i) => [i,categories[b.c]+' · '+money(b.amount)+' '+b.desc]);
+    modal('Skopiuj wydatek',sel('sourceBill','Wydatek',choices,0),() => {
+      const draft = bills[Number($('sourceBill').value)];
+      setTimeout(() => entry('bills','',draft),0);
+    },'Dalej');
+  }
   if (task==='bank') modal('Saldo bankowe · '+month,amountInput(db.bank[month],'-1000000000'),()=>{
     commit(d=>{d.bank[month]=Math.round(100*Number($('amount').value))});
   });

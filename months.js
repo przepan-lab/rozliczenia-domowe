@@ -5,6 +5,7 @@ const monthLabels = ['Sty','Lut','Mar','Kwi','Maj','Cze','Lip','Sie','Wrz','Paź
 let chartScope = 'all';
 
 function validatePeriods(data, validMonth) {
+  validateSchedules(data,validMonth,cats.length);
   if (data.closedThrough !== undefined && !validMonth(data.closedThrough)) {
     throw Error('Niepoprawna data zamknięcia.');
   }
@@ -13,7 +14,7 @@ function validatePeriods(data, validMonth) {
     throw Error('Niepoprawna lista pominiętych rachunków.');
   }
   for (const [period, list] of Object.entries(data.skipped)) {
-    if (!validMonth(period) || !Array.isArray(list) || !list.every(c => expected.includes(c))) {
+    if (!validMonth(period) || !Array.isArray(list) || !list.every(c => Number.isInteger(c) && c >= 0 && c < cats.length)) {
       throw Error('Niepoprawne oznaczenia rachunków.');
     }
   }
@@ -22,7 +23,7 @@ function validatePeriods(data, validMonth) {
 function lockedPart(data, end) {
   const prior = rows => rows.filter(row => row.m <= end);
   return JSON.stringify([
-    prior(data.bills), prior(data.payments), prior(data.residents), data.config.map(prior),
+    prior(data.schedules || []), prior(data.bills), prior(data.payments), prior(data.residents), data.config.map(prior),
     Object.entries(data.skipped || {}).filter(([period]) => period <= end)
   ]);
 }
@@ -44,13 +45,14 @@ function firstOpen() {
 
 function missingBills() {
   const present = new Set(monthly().map(b => b.c));
-  return expected.filter(c => !present.has(c) && !db.skipped?.[month]?.includes(c));
+  const pending = pendingCategories();
+  return cats.map((_,c) => c).filter(c => schedule(c).mode !== "optional" && !pending.includes(c) && !present.has(c) && !db.skipped?.[month]?.includes(c));
 }
 
 function openBillMenu(arg) {
   if (isClosed()) return;
   const category = Number(arg);
-  if (arg === '' || !expected.includes(category)) {
+  if (arg === '') {
     bill(null, category);
     return;
   }
@@ -58,10 +60,21 @@ function openBillMenu(arg) {
   $('billMenuTitle').textContent = cats[category] + ' · ' + monthName();
   $('skipBill').textContent = db.skipped?.[month]?.includes(category)
     ? 'Cofnij oznaczenie „Bez rachunku”' : 'Bez rachunku';
+  const previous = previousBills(category,shiftMonth(month,-1));
+  $('copyBill').hidden = !previous.length;
+  $('skipBill').hidden = schedule(category).mode === 'optional' && !db.skipped?.[month]?.includes(category);
   menu.returnValue = '';
   menu.onclose = () => {
     try {
       if (menu.returnValue === 'enter') bill(null, category);
+      if (menu.returnValue === 'copy') {
+        if (previous.length === 1) bill(null,category,previous[0]);
+        else modal('Wybierz rachunek',sel('sourceBill','Rachunek',previous.map((b,i) =>
+          [i,money(b.amount)+' · '+b.desc]),0),() => {
+            const source = previous[Number($('sourceBill').value)];
+            setTimeout(() => bill(null,category,source),0);
+          },'Dalej');
+      }
       if (menu.returnValue === 'skip') toggleSkipped(category);
     } catch (error) {
       alert(error.message);
@@ -92,6 +105,10 @@ function periodBar() {
     label = missing.length ? 'Brakuje rachunków · ' + missing.length : 'Rachunki sprawdzone';
     description = missing.length ? missing.map(i => cats[i]).join(' · ')
       : 'Uwzględniono wszystkie stałe pozycje.';
+    if (pendingCategories().length) {
+      if (!missing.length) label = 'Sprawdź płatności cykliczne';
+      description = missing.length ? description : 'Potwierdź kwoty przed zamknięciem miesiąca.';
+    }
     if (firstOpen() !== month) {
       control = action('Najpierw zamknij ' + firstOpen(), 'go', firstOpen());
     } else {
@@ -109,6 +126,11 @@ function periodBar() {
 
 function closePeriod() {
   if (month !== firstOpen()) return;
+  const pending = pendingCategories();
+  if (pending.length) {
+    alert('Potwierdź lub pomiń rachunki: ' + pending.map(c => cats[c]).join(', '));
+    return;
+  }
   const missing = missingBills();
   if (missing.length) {
     alert('Dodaj brakujące rachunki albo oznacz „Bez rachunku” przy pozycjach bez faktury.\n\n' +
@@ -132,8 +154,8 @@ function reopenPeriod() {
 
 function emptyBill(c) {
   const skipped = db.skipped?.[month]?.includes(c);
-  const optional = !expected.includes(c);
-  const status = optional ? 'Nieregularny' : skipped ? 'Bez rachunku' : 'Brak rachunku';
+  const optional = schedule(c).mode === 'optional';
+  const status = pendingCategories().includes(c) ? 'Do potwierdzenia' : optional ? 'Nieregularny' : skipped ? 'Bez rachunku' : 'Brak rachunku';
   return '<tr><td>' + cats[c] + '</td><td colspan="5" class="muted">' + status +
     '</td><td><div class="bill-buttons">' + action('Dodaj', 'add', c) + '</div></td></tr>';
 }

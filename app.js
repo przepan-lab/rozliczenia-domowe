@@ -23,7 +23,7 @@ function overview(){
  let rows='';
  for(let c=0;c<cats.length;c++){
  const items=bills.filter(b=>b.c===c);
- if(!items.length&&c!==10)rows+=emptyBill(c);
+ if(!items.length&&(c!==10 || schedule(c).mode!=='optional' || previousBills(c,shiftMonth(month,-1)).length))rows+=emptyBill(c);
  for(const b of items){const d=detail(db,b);rows+='<tr><td>'+cats[c]+(b.desc?'<div class="muted">'+esc(b.desc)+'</div>':'')+'</td>'+num(b.amount)+'<td>'+esc(people[d.payer])+'</td>'+d.shares.map(num).join('')+'<td>'+action('Szczegóły','edit',b.id)+'</td></tr>'}
  }
  return '<div class="cards">'+cards+'</div>'+panel('Rachunki',action('Dodaj rachunek','add','','primary'),table(['Wydatek','Kwota','Zapłacił',...people.map(esc),''],rows));
@@ -34,7 +34,7 @@ function transfers(){
 }
 function settings(){
  const groups=effective(db.residents,month).groups;
- return panel('Mieszkańcy',action('Zmień skład','res'),table(['Rodzina','Połówka','Liczba osób','Mieszkańcy'],groups.map((g,i)=>'<tr><td>'+esc(people[i])+'</td><td>'+(i===2?'część B':'część A')+'</td><td>'+g.length+'</td><td>'+g.map(esc).join(', ')+'</td></tr>').join('')))+panel('Domyślne zasady','',table(['Kategoria','Płatnik','Reguła','Od miesiąca',''],cats.map((c,i)=>{const s=effective(db.config[i],month);return '<tr><td>'+c+'</td><td>'+esc(people[s.payer])+'</td><td>'+esc(rules[s.rule])+(s.rule==='own'?' ('+s.weights.join(' : ')+')':'')+'</td><td>'+s.m+'</td><td>'+action('Zmień','config',i)+'</td></tr>'}).join('')));
+ return recurringSettings()+panel('Mieszkańcy',action('Zmień skład','res'),table(['Rodzina','Połówka','Liczba osób','Mieszkańcy'],groups.map((g,i)=>'<tr><td>'+esc(people[i])+'</td><td>'+(i===2?'część B':'część A')+'</td><td>'+g.length+'</td><td>'+g.map(esc).join(', ')+'</td></tr>').join('')))+panel('Domyślne zasady','',table(['Kategoria','Płatnik','Reguła','Od miesiąca',''],cats.map((c,i)=>{const s=effective(db.config[i],month);return '<tr><td>'+c+'</td><td>'+esc(people[s.payer])+'</td><td>'+esc(rules[s.rule])+(s.rule==='own'?' ('+s.weights.join(' : ')+')':'')+'</td><td>'+s.m+'</td><td>'+action('Zmień','config',i)+'</td></tr>'}).join('')));
 }
 function render(){
  const first = effective(db.residents,start).groups;
@@ -48,7 +48,7 @@ function render(){
  $('heading').textContent=page==='Rozliczenie'?monthName().replace(/^./,x=>x.toUpperCase()):page;
  const views = {Rozliczenie:overview, Przelewy:transfers, Ustawienia:settings, Analizy:comparison};
  const bar = page === 'Rozliczenie' || (isClosed() && page !== 'Analizy') ? periodBar() : '';
- $('view').innerHTML = bar + views[page]();
+ $('view').innerHTML = bar + (page==='Rozliczenie' ? pendingPanel() : '') + views[page]();
  if (page === 'Analizy') $('chartScope').onchange = event => {
    chartScope = event.target.value;
    render();
@@ -60,18 +60,22 @@ function ruleFields(s){
 function wireRules(){const r=$('rule');function update(){$('weights').hidden=r.value!=='own'}r.onchange=update;update()}
 function ruleValue(){return {payer:+$('payer').value,rule:$('rule').value,weights:people.map((_,i)=>+$('w'+i).value)}}
 function moneyField(value){return inp('amt','Kwota (zł)','number',value? (value/100).toFixed(2):'','min="0.01" max="100000000" step="0.01"')}
-function bill(b,c){
+function bill(b,c,draft){
+ const source=b??draft;
  const category=b?.c??c??0,defaults=i=>effective(db.config[i],month);
- const s=b?.override??defaults(category);
- modal(b?'Szczegóły rachunku':'Nowy rachunek',sel('cat','Kategoria',cats.map((n,i)=>[i,n]),category)+moneyField(b?.amount)+'<label>Opis<input id="desc" maxlength="500" value="'+esc(b?.desc??'')+'"></label><div id="split">'+ruleFields(s)+'</div><p class="muted" id="calculation"></p>'+(b?action('Usuń rachunek','delBill',b.id,'danger'):''),()=>{
+ const s=source?.override??defaults(category);
+ modal(b?'Szczegóły rachunku':'Nowy rachunek',sel('cat','Kategoria',cats.map((n,i)=>[i,n]),category)+moneyField(source?.amount)+scopeControl()+'<label>Opis<input id="desc" maxlength="500" value="'+esc(source?.desc??'')+'"></label><div id="split">'+ruleFields(s)+'</div><p class="muted" id="calculation"></p>'+(b?action('Usuń rachunek','delBill',b.id,'danger'):''),()=>{
  const c=+$('cat').value,desc=$('desc').value.trim();if(c===10&&!desc)throw Error('Wpisz opis wydatku INNE dom.');
  const value={id:b?.id??crypto.randomUUID(),m:month,c,desc,amount:Math.round(+$('amt').value*100)};
  const cfg=ruleValue(),def=defaults(c);if(cfg.rule!==def.rule||cfg.payer!==def.payer||(cfg.rule==='own'&&String(def.weights)!==String(cfg.weights)))value.override=cfg;
- commit(d=>{d.bills=d.bills.filter(x=>x.id!==value.id);d.bills.push(value);
+ commit(d=>{
+ saveScheduleChoice(d,value,b,$('scope').disabled?'once':$('scope').value);
+ d.bills=d.bills.filter(x=>x.id!==value.id);d.bills.push(value);
  if(d.skipped?.[month]) d.skipped[month]=d.skipped[month].filter(i=>i!==c)});
  });
  function calc(){try{const d=detail(db,{m:month,c:+$('cat').value,amount:Math.round(+$('amt').value*100),override:ruleValue()});$('calculation').textContent=people.map((p,i)=>p+' '+d.w[i]+'/'+d.t+' = '+money(d.shares[i])).join(' · ')}catch{$('calculation').textContent='Sprawdź proporcje.'}}
- function setup(){wireRules();$('split').oninput=calc;$('amt').oninput=calc;calc()}
+ function setup(){wireScope('cat','amt',b);wireRules();$('split').oninput=calc;calc()}
+ $('amt').addEventListener('input',calc);
  $('cat').onchange=()=>{$('split').innerHTML=ruleFields(defaults(+$('cat').value));setup()};setup();
 }
 function payment(i,p){
@@ -93,7 +97,7 @@ function remove(collection,id){if(confirm('Usunąć ten wpis?')){commit(d=>{d[co
 document.addEventListener('click',e=>{const b=e.target.closest('[data-fn]');if(b)try{actions[b.dataset.fn](b.dataset.arg)}catch(err){alert(err.message)}});
 $('file').onchange=async e=>{try{const f=e.target.files[0];if(!f)return;const next=validate(JSON.parse(await f.text()));if(db.closedThrough && (!next.closedThrough || next.closedThrough < db.closedThrough))throw Error('Najpierw otwórz zamknięte miesiące, których dotyczy przywracana kopia.');
  checkLock(db,next);
- if(confirm('Zastąpić bieżące dane kopią zawierającą '+next.bills.length+' rachunków i '+next.payments.length+' przelewów?'))commit(d=>{delete d.skipped;delete d.closedThrough;Object.assign(d,next)})}catch(err){alert('Nie udało się wczytać kopii. '+err.message)}finally{e.target.value=''}};
+ if(confirm('Zastąpić bieżące dane kopią zawierającą '+next.bills.length+' rachunków i '+next.payments.length+' przelewów?'))commit(d=>{delete d.schedules;delete d.skipped;delete d.closedThrough;Object.assign(d,next)})}catch(err){alert('Nie udało się wczytać kopii. '+err.message)}finally{e.target.value=''}};
 renderMonthPicker();
 render();
 
