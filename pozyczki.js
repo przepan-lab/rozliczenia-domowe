@@ -3,6 +3,9 @@
 const key = 'rozliczenia-domowe:pozyczki:v1';
 const fundKey = 'rozliczenia-domowe:czarnocin:v1';
 const backupPrefix = 'Pozyczki-';
+const borrowers = ['Przemek','Kazimierz','Mirek'];
+// Starsze kopie nie zawierają osoby. Odczyt nie zmienia zapisanej wersji na Dysku.
+const borrowerOf = loan => loan?.borrower ?? 'Przemek';
 const day = () => new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Warsaw'});
 const sumPaid = loan => loan.payments.reduce((sum,p) => sum + p.amount,0);
 const outstanding = loan => loan.amount - sumPaid(loan);
@@ -35,6 +38,10 @@ function validate(data) {
   if (data.bank) check(data.bank,true);
   for (const loan of data.loans) {
     check(loan);
+    const name = borrowerOf(loan);
+    if (typeof name !== 'string' || !name.trim() || name.length > 100) {
+      throw Error('Sprawdź dane osoby pożyczającej.');
+    }
     if (typeof loan.desc !== 'string' || !loan.desc.trim() || !Array.isArray(loan.payments)) {
       throw Error('Uzupełnij opis pożyczki.');
     }
@@ -106,7 +113,7 @@ function loanRow(loan) {
   const history = [...loan.payments].sort((a,b) => b.date.localeCompare(a.date)).map(p =>
     '<div class="line"><span>'+pretty(p.date)+' · '+money(p.amount)+'</span>'+
     button('Edytuj','repay',loan.id,p.id)+'</div>').join('');
-  return '<article class="loan"><div class="loan-row"><div><h3>'+esc(loan.desc)+'</h3>'+
+  return '<article class="loan"><div class="loan-row"><div><h3>'+esc(borrowerOf(loan))+' · '+esc(loan.desc)+'</h3>'+
     '<p class="muted">'+pretty(loan.date)+' · Pożyczono '+money(loan.amount)+' · Zwrócono '+money(sumPaid(loan))+
     '</p></div><strong>'+(left ? 'Pozostało '+money(left) : 'Spłacono')+'</strong>'+
     '<div class="btns">'+(left ? button('Zwróć','repay',loan.id,'','primary') : '')+
@@ -151,20 +158,36 @@ function values() {
 }
 
 function editLoan(loan) {
-  modal(loan ? 'Edytuj pożyczkę' : 'Nowa pożyczka',fields(loan,loan?.amount,'1900-01-01')+
+  const names = new Set([...borrowers,...db.loans.map(borrowerOf)]);
+  const options = Array.from(names,name => [name,name]);
+  options.push(['','+ Dodaj inną osobę']);
+  modal(loan ? 'Edytuj pożyczkę' : 'Nowa pożyczka',
+    sel('borrower','Pożyczający',options,borrowerOf(loan))+
+    inp('newBorrower','Imię lub nazwa osoby','text','','maxlength="100"')+
+    fields(loan,loan?.amount,'1900-01-01')+
     inp('description','Opis','text',loan?.desc || '','maxlength="300"')+
     (loan && !loan.payments.length ? button('Usuń pożyczkę','remove',loan.id,'','danger') : ''), () => {
-    const item = {...values(),desc:$('description').value.trim()};
+    const entered = $('borrower').value || $('newBorrower').value.trim().replace(/\s+/g,' ');
+    if (!entered) throw Error('Wpisz osobę pożyczającą.');
+    const borrower = [...names].find(name => name.localeCompare(entered,'pl',{sensitivity:'accent'}) === 0) || entered;
+    const item = {...values(),borrower,desc:$('description').value.trim()};
     commit(data => {
       if (loan) Object.assign(data.loans.find(l => l.id===loan.id),item);
       else data.loans.unshift({...item,id:crypto.randomUUID(),payments:[]});
     });
   });
+  const custom = $('newBorrower');
+  function showCustomField() {
+    custom.disabled = $('borrower').value !== '';
+    custom.parentElement.hidden = custom.disabled;
+  }
+  $('borrower').onchange = showCustomField;
+  showCustomField();
 }
 
 function repay(loan,id) {
   const payment = loan.payments.find(p => p.id===id);
-  modal(payment ? 'Edytuj zwrot' : 'Zwrot pożyczki','<p>'+esc(loan.desc)+'</p>'+
+  modal(payment ? 'Edytuj zwrot' : 'Zwrot pożyczki','<p>'+esc(borrowerOf(loan))+' · '+esc(loan.desc)+'</p>'+
     fields(payment,payment?.amount ?? outstanding(loan),loan.date)+
     (payment ? button('Usuń zwrot','remove',loan.id,id,'danger') : '<p class="muted">Przy częściowym zwrocie wpisz mniejszą kwotę.</p>'), () => {
     commit(data => {
