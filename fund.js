@@ -4,6 +4,7 @@ const key = 'rozliczenia-domowe:czarnocin:v1';
 const backupPrefix = 'Czarnocin-';
 const start = '2021-04';
 const baseline = '2026-11';
+const offsetStart = '2026-12';
 const categories = ['Wywóz odpadów','Telefon Orange','Podatek rolny','Ubezpieczenie PZU',
   'Prąd PGE','Olej opałowy','Sprzęt i wyposażenie','Naprawy i remonty','Ogród',
   'Paliwo i materiały eksploatacyjne','Inne','Wypłaty bez opisu'];
@@ -36,6 +37,13 @@ function validate(data) {
     && amount(r.amount) && r.amount >= 0));
   requireValid(data.bank && typeof data.bank === 'object' && !Array.isArray(data.bank));
   for (const [m,value] of Object.entries(data.bank)) requireValid(validMonth(m) && amount(value));
+  function checkFunding(row) {
+    if (row.offset !== undefined) {
+      requireValid(row.m >= offsetStart && Number.isInteger(row.offset) && !!data.families[row.offset] &&
+        row.refund === undefined && !row.recipient);
+    }
+    if (row.refund !== undefined) requireValid(Number.isInteger(row.refund) && !!data.families[row.refund]);
+  }
   for (const type of Object.keys(types)) {
     const rows = data[type];
     requireValid(Array.isArray(rows) && new Set(rows.map(r => r.id)).size === rows.length);
@@ -43,11 +51,13 @@ function validate(data) {
       requireValid(typeof r.id === 'string' && r.id && validMonth(r.m) && amount(r.amount) && r.amount > 0);
       requireValid(!r.date || (typeof r.date === 'string' && r.date.startsWith(r.m + '-') && /^\d{4}-\d\d-\d\d$/.test(r.date)));
       if (type === 'payments') requireValid(Number.isInteger(r.person) && !!data.families[r.person]);
+      if (type === 'bills') checkFunding(r);
       if (type === 'bills') requireValid(Number.isInteger(r.c) && !!categories[r.c] &&
         typeof r.desc === 'string' && typeof r.recipient === 'string');
     }
   }
   validateSchedules(data,validMonth,categories.length);
+  for (const plan of data.schedules || []) checkFunding(plan);
   if (data.omitted !== undefined) {
     requireValid(data.omitted && typeof data.omitted === 'object' && !Array.isArray(data.omitted));
     for (const [m,list] of Object.entries(data.omitted)) {
@@ -98,18 +108,73 @@ function dues(m) {
   return total;
 }
 
+// The original import uses the third family for the Orange subscription.
+function fundPlan(c,period,saved) {
+  if (c !== 1 || period < offsetStart || saved?.mode === 'optional' ||
+      saved?.offset !== undefined || saved?.refund !== undefined || saved?.bankOnly) {
+    return saved ?? {mode:'optional'};
+  }
+  const original = latestBill(1,baseline);
+  if (original?.m !== baseline) return saved ?? {mode:'optional'};
+  return {mode:'fixed',m:offsetStart,amount:original.amount,...saved,offset:2};
+}
+
+function fundingLabel(item) {
+  if (item.offset !== undefined) return 'Potrącenie · '+esc(db.families[item.offset]);
+  if (item.refund !== undefined) return 'Zwrot z konta · '+esc(db.families[item.refund]);
+  return item.recipient ? 'Odbiorca · '+esc(item.recipient) : '';
+}
+
+function fundingValue(item) {
+  if (item.offset !== undefined) return 'offset:'+item.offset;
+  if (item.refund !== undefined) return 'refund:'+item.refund;
+  return 'bank';
+}
+
+function fundingField(item) {
+  const options = [['bank','Z konta Czarnocina']];
+  for (const [i,name] of db.families.entries()) options.push(['offset:'+i,'Potrącenie ze składki · '+name]);
+  for (const [i,name] of db.families.entries()) options.push(['refund:'+i,'Zwrot wykonany z konta · '+name]);
+  return sel('funding','Sposób finansowania',options,fundingValue(item));
+}
+
+function fundingData(value) {
+  const [kind,i] = value.split(':');
+  if (kind === 'offset') return {offset:Number(i)};
+  if (kind === 'refund') return {refund:Number(i)};
+  return {bankOnly:true};
+}
+
+function deductions(m,i) {
+  return sum(db.bills,b => b.m === m && b.offset === i);
+}
+
 function familyBalance(m,i) {
-  return sum(db.payments, r => r.person === i && r.m >= baseline && r.m <= m) - dues(m);
+  const paid = sum(db.payments, r => r.person === i && r.m >= baseline && r.m <= m);
+  return paid + sum(db.bills,b => b.offset === i && b.m <= m) - dues(m);
+}
+
+function suggestPayment() {
+  const i = Number($('person').value);
+  const pending = pendingCategories().map(c => schedule(c));
+  const planned = sum(pending,r => r.offset === i);
+  const due = Math.max(0,-familyBalance(month,i)-planned);
+  $('amount').value = due ? (due/100).toFixed(2) : '';
+  $('paymentHint').textContent = month < baseline ? '' : 'Do wpłaty z uwzględnieniem salda · '+money(due)+
+    (planned ? '. Uwzględniono '+money(planned)+' potrąceń oczekujących na potwierdzenie. Potwierdź wydatki, aby rozliczyć składkę.' : '');
 }
 
 function totals(m) {
   const earlier = r => r.m < m;
   const current = r => r.m === m;
-  const opening = sum(db.payments,earlier) + sum(db.interest,earlier) - sum(db.bills,earlier);
+  const opening = sum(db.payments,earlier) + sum(db.interest,earlier) - sum(db.bills,r => earlier(r) && r.offset === undefined);
   const payments = sum(db.payments,current);
   const interest = sum(db.interest,current);
   const bills = sum(db.bills,current);
-  return {opening,payments,interest,bills,closing:opening+payments+interest-bills};
+  const offsets = sum(db.bills,r => current(r) && r.offset !== undefined);
+  const outflow = bills-offsets;
+  return {opening,payments,interest,bills,offsets,outflow,closing:opening+payments+interest-outflow};
+
 }
 
 function button(label,task,id='') {
@@ -117,14 +182,23 @@ function button(label,task,id='') {
 }
 
 function familiesTable() {
+  const t = totals(month);
   const rows = db.families.map((name,i) => {
     const paid = sum(db.payments,r => r.m===month && r.person===i);
     const balance = familyBalance(month,i);
     const state = balance < 0 ? 'Zaległość' : balance > 0 ? 'Nadpłata' : 'Rozliczono';
     const result = month < baseline ? '—' : state + (balance ? ' · '+money(Math.abs(balance)) : '');
-    return '<tr><td>'+esc(name)+'</td>'+num(paid)+'<td class="'+(balance<0?'danger':'')+'">'+result+'</td></tr>';
+    const charges = month < baseline ? '' : num(rateAt(month))+num(deductions(month,i));
+    return '<tr><td>'+esc(name)+'</td>'+charges+num(paid)+'<td class="'+(balance<0?'danger':'')+'">'+result+'</td></tr>';
   });
-  return panel('Składki',button('Dodaj wpłatę','payments'),table(['Rodzina','Wpłata','Saldo narastająco'],rows.join('')) +
+  const headers = month < baseline ? ['Rodzina','Wpłacono','Saldo narastająco'] :
+    ['Rodzina','Składka','Potrącenia','Wpłacono','Saldo narastająco'];
+  if (month >= baseline) {
+    const balance = db.families.reduce((total,_,i) => total+familyBalance(month,i),0);
+    rows.push('<tr class="annual-total"><td>Razem</td>'+num(rateAt(month)*db.families.length)+
+      num(t.offsets)+num(t.payments)+num(balance)+'</tr>');
+  }
+  return panel('Składki',button('Dodaj wpłatę','payments'),table(headers,rows.join('')) +
     '<p class="chart-note muted">'+(month < baseline ? 'Archiwum wpłat. Salda rodzin wyzerowano na 31.10.2026.' :
     'Składka miesięczna na rodzinę · '+money(rateAt(month)))+'</p>');
 }
@@ -135,7 +209,8 @@ function ledger(type) {
     let label = 'Odsetki bankowe';
     if (type === 'payments') label = esc(db.families[r.person]);
     if (type === 'bills') label = categories[r.c] +
-      (r.recipient ? '<div>Odbiorca · '+esc(r.recipient)+'</div>' : '') +
+      (fundingLabel(r) ? '<div>'+fundingLabel(r)+'</div>' :
+        (schedule(r.c).offset !== undefined ? '<div>Z konta Czarnocina</div>' : '')) +
       '<div class="muted">'+esc(r.desc)+'</div>';
     return '<tr><td>'+esc(r.date || r.m)+'</td><td>'+label+'</td>'+num(r.amount)+
       '<td>'+button('Edytuj',type,r.id)+'</td></tr>';
@@ -155,7 +230,7 @@ function overview() {
     money(value)+'</div><p class="muted">'+caption+'</p></div>';
   return '<div class="cards">'+card('Saldo funduszu',t.closing,'Na początku · '+money(t.opening))+
     card('Wpływy',t.payments+t.interest,'W tym odsetki · '+money(t.interest))+
-    card('Wydatki',t.bills,button('Dodaj wydatek','bills'))+'</div>'+
+    card('Wydatki',t.bills,(t.offsets ? 'Z konta · '+money(t.outflow)+'<br>Potrącenia · '+money(t.offsets)+'<br>' : '')+button('Dodaj wydatek','bills'))+'</div>'+
     panel('Saldo w banku',button(bank===undefined?'Porównaj':'Zmień','bank'),
       '<p class="chart-note">'+(bank===undefined?'Wpisz saldo z banku, aby sprawdzić zgodność.':
       money(bank)+' · Różnica względem ewidencji '+money(bank-t.closing))+'</p>')+
@@ -183,7 +258,7 @@ function render() {
   $('heading').textContent = new Date(month+'-15T12:00:00').toLocaleDateString('pl-PL',{year:'numeric',month:'long'});
   const views = [overview,()=>familiesTable()+ledger('payments'),()=>ledger('bills'),analytics,settings];
   const intro = raw ? '' : '<div class="period-bar"><span>Na pierwszym urządzeniu wczytaj historię. Na kolejnych połącz się z Dyskiem Google.</span>'+button('Importuj JSON','import')+'</div>';
-  $('view').innerHTML = intro + (page===tabs[0] || page===tabs[2] ? pendingPanel() : '') + views[tabs.indexOf(page)]();
+  $('view').innerHTML = intro + (tabs.indexOf(page)<3 ? pendingPanel() : '') + views[tabs.indexOf(page)]();
 }
 
 function amountInput(value,minimum='0.01') {
@@ -198,12 +273,13 @@ function entry(type,id,draft) {
     '" min="'+month+'-01" max="'+new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).toISOString().slice(0,10)+'"></label>';
   if (type==='payments') fields += sel('person','Rodzina',db.families.map((n,i)=>[i,n]),row?.person);
   if (type==='bills') {
-    fields += sel('category','Kategoria',categories.map((n,i)=>[i,n]),source?.c) +
+    fields += sel('category','Kategoria',categories.map((n,i)=>[i,n]),source?.c) + fundingField(source ?? schedule(0)) +
       '<label>Opis<textarea id="description">'+esc(source?.desc||'')+'</textarea></label>'+
       '<label>Odbiorca zwrotu (opcjonalnie)<input id="recipient" value="'+esc(source?.recipient||'')+'"></label>';
   }
   fields += amountInput(source?.amount);
   if (type==='bills') fields += scopeControl();
+  if (type==='payments' && !row) fields += '<p id="paymentHint" class="muted"></p>';
   if (row) fields += '<button type="button" id="remove" class="danger">Usuń wpis</button>';
   modal(types[type]+' · '+month,fields,()=>{
     const item = {id:id||crypto.randomUUID(),m:month,amount:Math.round(100*Number($('amount').value))};
@@ -212,7 +288,9 @@ function entry(type,id,draft) {
     if (type==='bills') {
       item.c = Number($('category').value);
       item.desc = $('description').value.trim();
-      item.recipient = $('recipient').value.trim();
+      Object.assign(item,fundingData($('funding').value));
+      if (item.offset !== undefined && month < offsetStart) throw Error('Potrącenia są dostępne od grudnia 2026.');
+      item.recipient = item.bankOnly ? $('recipient').value.trim() : '';
     }
     commit(d=>{
       if (type==='bills') {
@@ -223,8 +301,26 @@ function entry(type,id,draft) {
       d[type].push(item);
     });
   });
+  if (type==='payments' && !row) {
+    $('person').onchange = suggestPayment;
+    suggestPayment();
+  }
   if (type==='bills') {
-    $('category').onchange = () => wireScope('category','amount',row);
+    const funding = $('funding');
+    funding.onchange = () => { $('recipient').parentElement.hidden = funding.value !== 'bank'; };
+    let suggestedAmount = '';
+    $('category').onchange = () => {
+      const c = Number($('category').value);
+      const plan = schedule(c);
+      const keepSource = source?.c === c && (row || source.m >= offsetStart || !source.m);
+      funding.value = fundingValue(keepSource ? source : plan);
+      funding.onchange();
+      if (!row && !draft && $('amount').value === suggestedAmount) {
+        suggestedAmount = plan.amount ? (plan.amount/100).toFixed(2) : '';
+        $('amount').value = suggestedAmount;
+      }
+      wireScope('category','amount',row);
+    };
     $('category').onchange();
   }
   if (row) $('remove').onclick = () => {
@@ -303,6 +399,10 @@ function fundSheet(data) {
   line('Wydatki',periods,true);
   categories.forEach((name,i)=>line(name,periods.map(m=>sum(data.bills,r=>r.c===i && r.m===m))));
   line('Łączne wydatki',all.map(t=>t.bills));
+  line('Wypłaty z konta',all.map(t=>t.outflow));
+  line('Potrącenia ze składek',periods,true);
+  data.families.forEach((name,i)=>line(name,periods.map(m=>deductions(m,i))));
+  line('Razem potrącenia',all.map(t=>t.offsets));
   line('Saldo konta',all.map(t=>t.closing));
   line('Saldo składek od XI 2026',periods,true);
   data.families.forEach((name,i)=>line(name,periods.map(m=>familyBalance(m,i))));

@@ -35,8 +35,8 @@ function latestBill(c, through) {
 function schedule(c, period = month) {
   const saved = db.schedules?.filter(r => r.c === c && r.m <= period)
     .sort((a,b) => a.m.localeCompare(b.m)).at(-1);
+  if (db.fund) return fundPlan(c,period,saved);
   if (saved) return saved;
-  if (db.fund) return {mode:'optional'};
   if ([5,6,9].includes(c)) {
     const last = latestBill(c,shiftMonth(period,-1));
     return {mode:'fixed',amount:last?.amount};
@@ -44,9 +44,10 @@ function schedule(c, period = month) {
   return {mode:expected.includes(c) ? 'variable' : 'optional'};
 }
 
-function setSchedule(data,c,m,mode,amount) {
+function setSchedule(data,c,m,mode,amount,funding) {
   const row = {c,m,mode};
   if (mode === 'fixed') row.amount = amount;
+  if (data.fund && mode === 'fixed' && funding) Object.assign(row,fundingData(funding));
   data.schedules = (data.schedules || []).filter(r => r.c !== c || r.m !== m)
     .concat(row).sort((a,b) => a.m.localeCompare(b.m) || a.c-b.c);
 }
@@ -55,6 +56,7 @@ function recurringSettings() {
   const rows = expenseNames().map((name,c) => {
     const plan = schedule(c);
     const history = (db.schedules || []).filter(r => r.c === c);
+    const info = db.fund && fundingLabel(plan) ? '<div class="muted">'+fundingLabel(plan)+'</div>' : '';
     const label = r => r.mode === 'fixed' && r.amount ? money(r.amount) : modeNames[r.mode];
     if (!db.fund && [5,6,9].includes(c)) {
       const prior = latestBill(c,history.length ? shiftMonth(history[0].m,-1) : month);
@@ -62,7 +64,7 @@ function recurringSettings() {
     }
     const details = history.length ? '<details><summary>Historia stawek</summary>' +
       history.map(r => '<div>'+r.m+' · '+label(r)+'</div>').join('')+'</details>' : '';
-    return '<tr><td>'+name+'</td><td>'+label(plan)+details+'</td><td>'+
+    return '<tr><td>'+name+'</td><td>'+label(plan)+info+details+'</td><td>'+
       (db.fund || !isClosed() ? recurringButton('Ustaw','plan',c) : '')+'</td></tr>';
   });
   return panel('Płatności cykliczne','',table(['Kategoria','Tryb lub stawka',''],rows.join('')));
@@ -76,15 +78,17 @@ function planEditor(c) {
   modal(expenseNames()[c]+' · płatności',inp('since','Obowiązuje od','month',month,
     'min="'+(db.fund ? start : firstOpen())+'"')+
     sel('mode','Tryb',modes,current.mode)+
+    (db.fund ? fundingField(current) : '')+
     inp('rateValue','Kwota (zł)','number',amount ? amount/100 : '',
       'min="0.01" step="0.01" max="'+(db.fund ? 1e9 : 1e8)+'"')+
     '<p class="muted">Zmiana dotyczy propozycji do kolejnej zaplanowanej stawki. Wpisane rachunki zachowają swoje kwoty.</p>', () => {
-      commit(data => setSchedule(data,c,$('since').value,$('mode').value,Math.round(100*$('rateValue').value)));
+      commit(data => setSchedule(data,c,$('since').value,$('mode').value,Math.round(100*$('rateValue').value),db.fund ? $('funding').value : undefined));
     });
   function toggle() {
     const field = $('rateValue');
     field.disabled = $('mode').value !== 'fixed';
     field.parentElement.hidden = field.disabled;
+    if (db.fund) $('funding').parentElement.hidden = field.disabled;
   }
   $('mode').onchange = toggle;
   toggle();
@@ -108,7 +112,7 @@ function pendingPanel() {
   const omitted = db.fund ? (db.omitted?.[month] || []).filter(c => !previousBills(c,month).length) : [];
   if (!pending.length && !omitted.length) return '';
   const rows = pending.map(c => '<div class="check-line"><strong>'+expenseNames()[c]+
-    ' · '+money(schedule(c).amount)+'</strong><div class="btns">'+
+    ' · '+money(schedule(c).amount)+(db.fund && fundingLabel(schedule(c)) ? '<br>'+fundingLabel(schedule(c)) : '')+'</strong><div class="btns">'+
     recurringButton('Potwierdź','confirm',c)+recurringButton('Zmień','change',c)+
     recurringButton('Bez rachunku','omit',c)+'</div></div>');
   for (const c of omitted) {
@@ -120,7 +124,8 @@ function pendingPanel() {
 }
 
 function recurringDraft(c) {
-  return {c,amount:schedule(c).amount,desc:!db.fund && c===10 ? 'INNE dom' : '',recipient:''};
+  const funding = db.fund ? fundingData(fundingValue(schedule(c))) : {};
+  return {...funding,c,amount:schedule(c).amount,desc:!db.fund && c===10 ? 'INNE dom' : '',recipient:''};
 }
 
 document.addEventListener('click', event => {
@@ -183,7 +188,7 @@ function saveScheduleChoice(data,item,original,choice) {
   const plan = schedule(item.c);
   if (plan.mode !== 'fixed') return;
   if (choice === 'future') {
-    setSchedule(data,item.c,month,'fixed',item.amount);
+    setSchedule(data,item.c,month,'fixed',item.amount,db.fund ? fundingValue(item) : undefined);
   } else if (!plan.m) {
     const originalAmount = original?.c === item.c ? original.amount : item.amount;
     setSchedule(data,item.c,month,'fixed',plan.amount ?? originalAmount);
