@@ -121,7 +121,7 @@ function validDay(value) {
 
 function checkUsage(data) {
   for (const b of data.bills) {
-    if (b.date && !validDay(b.date)) throw Error('Sprawdź datę rachunku.');
+    if (b.date && !validDay(b.date)) throw Error('Sprawdź datę wystawienia faktury.');
     const usage = b.usage;
     if (usage===undefined) continue;
     if (!usage || !meterUnits(data,b.c).includes(usage.unit) ||
@@ -139,7 +139,7 @@ function unitPrice(amount,quantity,unit) {
 }
 
 function meterFields(original) {
-  const date = db.fund ? '' : '<label>Data rachunku (opcjonalna)<input type="date" id="billDate" value="'+esc(original?.date || '')+'"></label>';
+  const date = db.fund ? '' : '<label>Data wystawienia faktury (opcjonalna)<input type="date" id="billDate" value="'+esc(original?.date || '')+'"></label>';
   return date+'<div id="meterFields"></div>';
 }
 
