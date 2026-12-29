@@ -19,6 +19,13 @@ function shiftMonth(value, delta) {
 }
 
 function renderMonthPicker() {
+ if (!monthChosen && window.location?.search) {
+  const requested = new URLSearchParams(window.location.search).get('m');
+  if (requested >= start && /^\d{4}-(0[1-9]|1[0-2])$/.test(requested)) {
+   month = requested;
+   monthChosen = true;
+  }
+ }
  const lastYear = Math.min(9999, Math.max(new Date().getFullYear(), Number(month.slice(0, 4))) + 1);
  const choices = [];
  const formatter = new Intl.DateTimeFormat('pl-PL', {month:'long', year:'numeric'});
@@ -53,6 +60,7 @@ if ($('month')) {
   $('prevMonth').onclick = () => selectMonth(shiftMonth(month, -1));
   $('nextMonth').onclick = () => selectMonth(shiftMonth(month, 1));
 }
+if ($('backup')) {
 $('cancel').onclick=()=>$('dialog').close();
 $('form').onsubmit=e=>{e.preventDefault();try{saveForm();$('dialog').close()}catch(err){$('error').textContent=err.message}};
 let backupUrl;
@@ -101,6 +109,8 @@ $('copyBackup').onclick = async () => {
  }
 };
 $('restore').onclick=()=>$('file').click();
+
+}
 
 function fundSum(rows,filter) {
   return rows.reduce((total,row) => total + (filter(row) ? row.amount : 0), 0);

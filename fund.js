@@ -106,57 +106,6 @@ function fundSummary(data) {
   return data.payments.length + ' wpłat, ' + data.bills.length + ' wydatków, odsetki · ' + data.interest.length;
 }
 
-function rateAt(m) {
-  return db.rates.filter(r => r.m <= m).at(-1)?.amount ?? 0;
-}
-
-function monthIndex(m) {
-  return Number(m.slice(0,4))*12 + Number(m.slice(5));
-}
-
-// Family indices are permanent, including after a break in contributions.
-function newMember(from) {
-  return {periods:[{from}],rates:[]};
-}
-
-function memberAt(i) {
-  return db.memberships?.[i] ?? newMember(baseline);
-}
-
-function activeAt(i,m) {
-  return memberAt(i).periods.some(p => p.from <= m && (!p.to || p.to >= m));
-}
-
-function individualRate(i,m) {
-  return memberAt(i).rates.filter(r => r.m <= m).at(-1)?.amount ?? null;
-}
-
-function monthlyDue(i,m) {
-  if (!activeAt(i,m)) return 0;
-  return individualRate(i,m) ?? rateAt(m);
-}
-
-function totalDue(m) {
-  return db.families.reduce((total,_,i) => total + monthlyDue(i,m),0);
-}
-
-function dues(m,i) {
-  const member = memberAt(i);
-  const changes = [...new Set([...db.rates,...member.rates].map(r => r.m))].sort();
-  let total = 0;
-  for (const period of member.periods) {
-    const end = period.to && period.to < m ? period.to : m;
-    if (period.from > end) break;
-    const boundaries = [period.from,...changes.filter(date => date > period.from && date <= end)];
-    boundaries.forEach((date,index) => {
-      const next = boundaries[index+1];
-      const length = (next ? monthIndex(next) : monthIndex(end)+1) - monthIndex(date);
-      total += length * monthlyDue(i,date);
-    });
-  }
-  return total;
-}
-
 function familyOptions(selected) {
   const options = [];
   db.families.forEach((name,i) => {
@@ -207,11 +156,6 @@ function fundingData(value) {
 
 function deductions(m,i) {
   return fundSum(db.bills,b => b.m === m && b.offset === i);
-}
-
-function familyBalance(m,i) {
-  const paid = fundSum(db.payments, r => r.person === i && r.m >= baseline && r.m <= m);
-  return paid + fundSum(db.bills,b => b.offset === i && b.m <= m) - dues(m,i);
 }
 
 function suggestPayment() {

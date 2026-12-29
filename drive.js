@@ -4,6 +4,7 @@
   const clientId = '718099948787-5e7gcpf6tp7d053500lntj6gnfsfcgd8.apps.googleusercontent.com';
   const scope = 'https://www.googleapis.com/auth/drive.appdata';
   const projectNumber = clientId.split('-')[0];
+  const dashboard = document.body.dataset.location === 'dashboard';
   const isHome = document.body.dataset.location === 'dom';
   const isFund = document.body.dataset.fund === 'czarnocin';
   const isLoans = document.body.dataset.location === 'loans';
@@ -91,12 +92,13 @@
     token = '';
     if (isLoans) updateFund(null);
     if (isHome) updateLoans(null);
+    if (dashboard) updateDashboard({});
     clearTimeout(timer);
     clearTimeout(expiry);
     button.disabled = busy;
     button.textContent = 'Połącz z Dyskiem Google';
     $('disconnectDrive').hidden = true;
-    if (dialog.open) dialog.close();
+    if (dialog?.open) dialog.close();
     status(message, true);
   }
 
@@ -268,6 +270,18 @@
     }
   }
 
+  // The dashboard only reads snapshots. Resolve divergent versions in their own module.
+  async function readDashboard() {
+    const snapshots = {};
+    const results = await Promise.allSettled(Object.entries(dashboardModules).map(async ([id, module]) => {
+      await readRelated(module.file, snapshot => { snapshots[id] = snapshot; }, 'Kilka wersji na Dysku.');
+    }));
+    if (!token) throw Error('Połącz ponownie z Dyskiem Google.');
+    if (results.some(result => result.status === 'rejected')) throw Error('Sprawdź połączenie z Dyskiem.');
+    updateDashboard(snapshots);
+    return Object.values(snapshots).every(snapshot => !snapshot.error);
+  }
+
   async function sync() {
     if (!token || busy) return;
     clearTimeout(timer);
@@ -279,9 +293,9 @@
     try {
       if (isLoans) await readRelated('czarnocin.json',updateFund,'Kilka wersji funduszu. Zsynchronizuj Czarnocin.');
       if (isHome) await readRelated('pozyczki.json',updateLoans,'Kilka wersji pożyczek. Zsynchronizuj Pożyczki.');
-      paused = !(await reconcile());
-      if (paused) status('Synchronizacja wstrzymana. Zmiany pozostają lokalne.', true);
-      else status('Zsynchronizowano · ' + new Date().toLocaleTimeString('pl-PL'));
+      paused = !(await (dashboard ? readDashboard() : reconcile()));
+      if (paused) status(dashboard ? 'Niepełny odczyt. Sprawdź komunikaty na pulpicie.' : 'Synchronizacja wstrzymana. Zmiany pozostają lokalne.', true);
+      else status((dashboard ? 'Sprawdzono Dysk · ' : 'Zsynchronizowano · ') + new Date().toLocaleTimeString('pl-PL'));
     } catch (error) {
       paused = true;
       status('Brak synchronizacji. ' + error.message, true);

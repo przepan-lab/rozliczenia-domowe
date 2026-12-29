@@ -1,0 +1,45 @@
+<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rozliczenia Domu</title><link rel="stylesheet" href="style.css?v=19"><style>
+.home-cards .card{min-width:0;overflow-wrap:anywhere}
+.home-cards .muted{margin:6px 0}
+@media(min-width:1000px){.home-cards{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:999px){.home-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.home-cards .card:first-child{grid-column:auto}}
+@media(max-width:540px){.home-cards{grid-template-columns:1fr}.home-cards .btns button{font-size:13px;padding:7px}}
+#fields .paid-toggle{display:flex;align-items:center;gap:8px}
+#fields #paid{width:20px;height:20px}
+</style><body data-location="dom"><header><div class="brand"><b class="logo">⌂</b> Rozliczenia Domu</div><div class="tools"><button id="exportHistory">Eksport XLSX</button><button id="backup">Zapisz kopię</button><button id="restore">Wczytaj kopię</button><input id="file" type="file" accept=".json" hidden></div></header><main><div class="locations"><a href="./">Pulpit</a><a aria-current="page" href="dom.html">Dom</a><a href="czarnocin.html">Czarnocin</a><a href="ursus.html">Ursus</a><a href="pozyczki.html">Pożyczki</a></div><div class="sync">
+<button id="connectDrive" type="button">Połącz z Dyskiem Google</button>
+<span id="driveState" role="status">Zapis lokalny</span>
+<button id="disconnectDrive" hidden>Rozłącz</button>
+</div>
+<dialog id="versions">
+<h2>Wybierz wersję rozliczeń</h2>
+<p>Wykryto różne dane. Przed wyborem możesz pobrać każdą kopię. Wybrana wersja zastąpi dane w tej przeglądarce i stanie się bieżącą wersją na Dysku.</p>
+<div id="choices"></div>
+<form method="dialog" class="actions"><button>Anuluj</button></form>
+</dialog>
+<nav id="nav"></nav><div class="heading"><div><small>DOM · część A I część B</small><h1 id="heading"></h1></div><div class="period"><label for="month">Miesiąc rozliczeniowy</label>
+<div class="period-controls">
+<button type="button" id="prevMonth" aria-label="Poprzedni miesiąc" title="Poprzedni miesiąc">‹</button>
+<select id="month"></select>
+<button type="button" id="nextMonth" aria-label="Następny miesiąc" title="Następny miesiąc">›</button>
+</div></div></div><div id="view"></div><footer>Dane zapisują się lokalnie. Po połączeniu z Dyskiem Google aplikacja synchronizuje je w prywatnym folderze aplikacji.</footer></main><dialog id="billMenu" aria-labelledby="billMenuTitle">
+  <h2 id="billMenuTitle"></h2>
+  <form method="dialog">
+    <button value="enter" class="primary">Wpisz rachunek</button>
+    <button value="copy" id="copyBill">Skopiuj z poprzedniego miesiąca</button>
+    <button value="skip" id="skipBill">Bez rachunku</button>
+    <button value="cancel">Anuluj</button>
+  </form>
+</dialog>
+<dialog id="dialog"><form id="form"><h2 id="modalTitle"></h2><div id="fields"></div><p id="error" role="alert"></p><div class="actions"><button type="button" id="cancel">Zamknij</button><button id="submit" class="primary">Zapisz</button></div></form></dialog><dialog id="backupDialog" aria-labelledby="backupTitle">
+<h2 id="backupTitle">Zapisz kopię rozliczeń</h2>
+<p id="backupName"></p>
+<div class="btns"><button id="saveAs" class="primary" type="button">Wybierz miejsce zapisu</button>
+<a id="downloadBackup">Pobierz plik JSON</a></div>
+<p id="backupStatus" role="status"></p>
+<details id="manualBackup"><summary>Zapis ręczny</summary><label>Skopiuj pełną treść do pliku tekstowego i zapisz go z rozszerzeniem .json.<textarea id="backupText" readonly spellcheck="false"></textarea></label><button id="copyBackup">Kopiuj treść</button></details>
+<form method="dialog" class="actions"><button>Zamknij</button></form></dialog><dialog id="historyDialog" aria-labelledby="historyTitle"><h2 id="historyTitle">Historia rozliczeń w Excelu</h2><p>Każdy plik obejmuje wszystkie miesiące od listopada 2026 do ostatniego rachunku lub przelewu.</p>
+<label>Zakres raportu<select id="historyScope"><option value="all">Dom + wszystkie rodziny</option><option value="1">Dom + rodzina B</option><option value="2">Dom + rodzina C</option><option value="0">Dom + rodzina A</option></select></label>
+<p id="historyStatus" role="status"></p><form method="dialog" class="actions"><button>Zamknij</button><a id="historyDownload" class="primary" hidden>Pobierz XLSX</a></form></dialog><div id="printout"></div><script src="insights.js?v=16"></script>
+<script src="common.js?v=19"></script><script src="recurring.js?v=16"></script><script src="model.js?v=16"></script><script src="history.js?v=16"></script><script src="months.js?v=16"></script><script src="subkonto.js?v=16"></script><script src="app.js?v=17"></script><script src="drive.js?v=19"></script>
+<script async defer src="https://accounts.google.com/gsi/client"></script></body></html>
