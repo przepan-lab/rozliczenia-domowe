@@ -50,15 +50,101 @@ function balanceText(value) {
   return (value>0 ? 'Do wpłaty · ' : 'Do odbioru · ')+money(Math.abs(value));
 }
 
+function centralSummary(value) {
+  if (!value) return 'Saldo 0,00 zł';
+  return (value>0 ? 'Do odzyskania · ' : 'Do oddania · ')+money(Math.abs(value));
+}
+
+function centralMonths() {
+  const periods = new Map();
+  function period(m) {
+    if (!periods.has(m)) periods.set(m,{m,bills:[],payments:[],paid:0,cost:0});
+    return periods.get(m);
+  }
+  period(month);
+  for (const b of db.bills) {
+    if (b.m>month) continue;
+    const {payer,shares} = detail(db,b);
+    const paid = payer===1 ? b.amount : 0;
+    const cost = shares[1];
+    if (!paid && !cost) continue;
+    const row = period(b.m);
+    row.bills.push({label:billLabel(b),date:b.date || '',paid,cost});
+    row.paid += paid;
+    row.cost += cost;
+  }
+  for (const p of db.payments) {
+    if (p.m<=month) period(p.m).payments.push(p);
+  }
+  const byDate = (a,b) => a.date.localeCompare(b.date);
+  const rows = [...periods.values()].sort((a,b) => a.m.localeCompare(b.m));
+  let net = 0;
+  for (const row of rows) {
+    row.bills.sort(byDate);
+    row.payments.sort(byDate);
+    row.opening = net;
+    net += row.paid-row.cost;
+    row.beforeTransfers = net;
+    row.transfers = row.payments.map(p => {
+      net -= p.amount;
+      return {date:p.date,label:(p.amount>0 ? 'Wpłata · ' : 'Zwrot · ')+people[p.person],
+        amount:Math.abs(p.amount),net};
+    });
+    row.end = net;
+  }
+  return rows.reverse();
+}
+
+function centralPeriod(row) {
+  const bills = row.bills.map(b => '<tr><td>'+esc(b.label)+
+    (b.date ? '<div class="muted">'+displayDate(b.date)+'</div>' : '')+'</td>'+
+    num(b.paid)+num(b.cost)+num(b.paid-b.cost)+'</tr>').join('');
+  const total = '<tr class="annual-total"><td>Razem</td>'+num(row.paid)+num(row.cost)+num(row.paid-row.cost)+'</tr>';
+  const transfers = row.transfers.map(p => '<tr><td>'+displayDate(p.date)+'</td><td>'+esc(p.label)+
+    '</td>'+num(p.amount)+'<td>'+centralSummary(p.net)+'</td></tr>').join('');
+  const line = (label,value) => '<div class="line"><span>'+label+'</span><strong>'+centralSummary(value)+'</strong></div>';
+  return table(['Wydatek','Zapłaciłem','Mój koszt','Do odzyskania'],bills+total)+
+    '<div class="chart-note"><p class="muted">Kwota ujemna w ostatniej kolumnie oznacza mój udział do oddania.</p>'+
+    line('Z poprzednich miesięcy',row.opening)+line('Przed przelewami',row.beforeTransfers)+'</div>'+
+    (transfers ? table(['Data','Przelew','Kwota','Po przelewie'],transfers) :
+      '<p class="chart-note muted">Brak przelewów za ten miesiąc.</p>')+
+    '<div class="chart-note">'+line('Saldo końcowe',row.end)+'</div>';
+}
+
+function centralHistory(selector) {
+  const [current,...previous] = centralMonths();
+  const heading = '<div class="panelhead"><h3>'+periodName(month)+'</h3>'+copyButton(1)+'</div>';
+  const archive = previous.map(row => '<details class="chart-note"><summary>'+periodName(row.m)+
+    ' · '+centralSummary(row.end)+'</summary>'+centralPeriod(row)+'</details>').join('');
+  return panel('Historia rozrachunków',selector,heading+centralPeriod(current))+
+    (archive ? panel('Poprzednie miesiące','',archive) : '');
+}
+
+function centralMessage() {
+  const [row] = centralMonths();
+  const lines = ['Dom · '+periodName(month)+' · '+people[1]];
+  if (!isClosed()) lines.push('Rozliczenie wstępne');
+  for (const b of row.bills) {
+    lines.push(b.label+' · zapłaciłem '+money(b.paid)+', mój koszt '+money(b.cost));
+  }
+  lines.push('Razem · zapłaciłem '+money(row.paid)+', mój koszt '+money(row.cost));
+  lines.push('Z poprzednich miesięcy · '+centralSummary(row.opening));
+  lines.push('Przed przelewami · '+centralSummary(row.beforeTransfers));
+  for (const p of row.transfers) lines.push(displayDate(p.date)+' · '+p.label+' · '+money(p.amount));
+  lines.push('Saldo końcowe · '+centralSummary(row.end));
+  return lines.join('\n');
+}
+
 function historyView() {
   const names = namesForHistory();
   if (ledgerPerson>=names.length) ledgerPerson=0;
   if (db.fund && month < baseline) {
     return panel('Historia rozrachunków','','<p class="empty">Salda składek liczymy od listopada 2026. Starsze wpłaty znajdziesz w zakładce Składki.</p>');
   }
-  const {events,balance} = personalLedger(ledgerPerson);
   const selector = names.length>1 ? sel('ledgerPerson',db.fund?'Rodzina':'Osoba',
     names.map((name,i)=>[i,name]),ledgerPerson) : '<strong>'+esc(names[0])+'</strong>';
+  if (!db.fund && !isWorkshop() && ledgerPerson===1) return centralHistory(selector);
+  const {events,balance} = personalLedger(ledgerPerson);
   const rows = [...events].reverse().map(e => '<tr><td>'+e.m+
     (e.date ? '<div class="muted">'+displayDate(e.date)+'</div>' : '')+'</td><td>'+esc(e.label)+'</td>'+
     num(e.amount)+num(e.balance)+'</tr>').join('');
@@ -82,6 +168,7 @@ function copyButton(i) {
 }
 
 function settlementMessage(i) {
+  if (!db.fund && !isWorkshop() && i===1) return centralMessage();
   const title = db.fund ? 'Czarnocin' : isWorkshop() ? 'Ursus' : 'Dom';
   const {events,balance} = personalLedger(i);
   const items = events.filter(e => e.m===month);
