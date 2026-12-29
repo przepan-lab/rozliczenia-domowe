@@ -24,11 +24,11 @@ function historySheet(data, persons) {
   const row=rec.cost.get(key)??[0,0,0,0];
   row[0]+=bill.amount;
   d.shares.forEach((v,i)=>row[i+1]+=v);
-  rec.cost.set(key,row);rec.paid[d.payer]+=bill.amount;
+  rec.cost.set(key,row);if(d.creditTo>=0) rec.paid[d.creditTo]+=bill.amount;
  }
  for(const p of data.payments){
   const transfers=monthly.get(p.m).transfer;
-  transfers[p.person]+=p.amount;transfers[1]-=p.amount;
+  transfers[p.person]+=p.amount;
  }
  const keys=[...labels.keys()].filter(k=>k!=='10'||[...monthly.values()].some(r=>r.cost.has(k)));
  const rows=[];
@@ -51,7 +51,7 @@ function historySheet(data, persons) {
   if(!total){
    const paid=months.map(m=>monthly.get(m).paid[i]),transfers=months.map(m=>monthly.get(m).transfer[i]);
    const p=line('Opłacone dostawcom',paid);
-   const t=line(i===1?'Zwroty wypłacone minus wpłaty otrzymane':'Wpłaty do rozliczającego minus zwroty',transfers);
+   const t=line('Wpłaty na subkonto minus zwroty',transfers);
    let running=0;
    const ends=totals.map((v,j)=>running+=v-paid[j]-transfers[j]);
    const opening=line('Saldo początkowe',ends.map((_,j)=>j?ends[j-1]:0),false,(col,j)=>j?columnName(j+1)+(t+2):'0');

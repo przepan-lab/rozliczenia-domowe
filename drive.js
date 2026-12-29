@@ -4,6 +4,7 @@
   const clientId = '718099948787-5e7gcpf6tp7d053500lntj6gnfsfcgd8.apps.googleusercontent.com';
   const scope = 'https://www.googleapis.com/auth/drive.appdata';
   const projectNumber = clientId.split('-')[0];
+  const isHome = document.body.dataset.location === 'dom';
   const isFund = document.body.dataset.fund === 'czarnocin';
   const isLoans = document.body.dataset.location === 'loans';
   const fileName = isLoans ? 'pozyczki.json' : document.body.dataset.location === 'ursus' ? 'ursus.json'
@@ -57,6 +58,7 @@
   function disconnect(message) {
     token = '';
     if (isLoans) updateFund(null);
+    if (isHome) updateLoans(null);
     clearTimeout(timer);
     clearTimeout(expiry);
     button.disabled = false;
@@ -217,15 +219,15 @@
     return true;
   }
 
-  async function readFund() {
+  async function readRelated(name,update,conflict) {
     try {
-      const {heads,parents} = await currentVersions('czarnocin.json');
-      if (heads.length > 1) throw Error('Kilka wersji funduszu. Zsynchronizuj Czarnocin.');
+      const {heads,parents} = await currentVersions(name);
+      if (heads.length > 1) throw Error(conflict);
       const head = heads[0];
       const data = head ? await drive('drive/v3/files/' + encodeURIComponent(head.id) + '?alt=media') : null;
-      if (token) updateFund({data,id:head?.id,parents});
+      if (token) update({data,id:head?.id,parents});
     } catch (error) {
-      if (token) updateFund({error:error.message});
+      if (token) update({error:error.message});
     }
   }
 
@@ -238,7 +240,8 @@
     $('disconnectDrive').disabled = true;
     status('Sprawdzam dane na Dysku Google…');
     try {
-      if (isLoans) await readFund();
+      if (isLoans) await readRelated('czarnocin.json',updateFund,'Kilka wersji funduszu. Zsynchronizuj Czarnocin.');
+      if (isHome) await readRelated('pozyczki.json',updateLoans,'Kilka wersji pożyczek. Zsynchronizuj Pożyczki.');
       paused = !(await reconcile());
       if (paused) status('Synchronizacja wstrzymana. Zmiany pozostają lokalne.', true);
       else status('Zsynchronizowano · ' + new Date().toLocaleTimeString('pl-PL'));

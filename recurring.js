@@ -176,6 +176,10 @@ document.addEventListener('click', event => {
     }
     if (task === 'confirm') {
       if (!db.fund) delete draft.recipient;
+      if (db.config && db.location!=='ursus') {
+        if (effective(db.config[c],month).payer!==bankPayer) return bill(null,c,draft);
+        draft.paidOn = '';
+      }
       commit(data => {
         saveScheduleChoice(data,draft,null,'once');
         data.bills.push({...draft,m:month,id:crypto.randomUUID()});

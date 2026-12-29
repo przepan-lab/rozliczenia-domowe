@@ -3,7 +3,7 @@
 const key = 'rozliczenia-domowe:pozyczki:v1';
 const fundKey = 'rozliczenia-domowe:czarnocin:v1';
 const backupPrefix = 'Pozyczki-';
-const borrowers = ['Przemek','Kazimierz','Mirek'];
+const borrowers = ['Przemek','Kazimierz','Mirek','Dom'];
 // Starsze kopie nie zawierają osoby. Odczyt nie zmienia zapisanej wersji na Dysku.
 const borrowerOf = loan => loan?.borrower ?? 'Przemek';
 const day = () => new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Warsaw'});
@@ -163,6 +163,7 @@ function editLoan(loan) {
   options.push(['','+ Dodaj inną osobę']);
   modal(loan ? 'Edytuj pożyczkę' : 'Nowa pożyczka',
     sel('borrower','Pożyczający',options,borrowerOf(loan))+
+    '<p class="muted">Wybierz Dom, aby pożyczka i jej zwroty trafiły automatycznie na subkonto Domu.</p>'+
     inp('newBorrower','Imię lub nazwa osoby','text','','maxlength="100"')+
     fields(loan,loan?.amount,'1900-01-01')+
     inp('description','Opis','text',loan?.desc || '','maxlength="300"')+

@@ -24,7 +24,12 @@ function validatePeriods(data, validMonth) {
 function lockedPart(data, end) {
   const prior = rows => rows.filter(row => row.m <= end);
   return JSON.stringify([
-    prior(data.schedules || []), prior(data.bills), prior(data.payments), prior(data.residents || []), data.config?.map(prior),
+    prior(data.schedules || []), prior(data.bills).map(b => {
+      if (!data.config || !detail(data,b).fromBank) return b;
+      // Data obciążenia konta może być znana po zamknięciu rozliczenia.
+      const {paidOn,...invoice} = b;
+      return invoice;
+    }), prior(data.payments), prior(data.residents || []), data.config?.map(prior),
     Object.entries(data.skipped || {}).filter(([period]) => period <= end)
   ]);
 }
