@@ -28,12 +28,39 @@ function overview(){
  for(let c=0;c<cats.length;c++){
  const items=bills.filter(b=>b.c===c);
  if(!items.length&&(c!==10 || schedule(c).mode!=='optional' || previousBills(c,shiftMonth(month,-1)).length))rows+=emptyBill(c);
- for(const b of items){const d=detail(db,b);rows+='<tr><td>'+cats[c]+(b.desc?'<div class="muted">'+esc(b.desc)+'</div>':'')+'</td>'+num(b.amount)+'<td>'+esc(payerName(d.payer))+'<div class="muted">'+
-   billStatus(b,d)+'</div>'+
-   (d.fromBank?action(d.paid?'Zmień datę':'Zapisz zapłatę','bankDate',b.id):'')+'</td>'+d.shares.map(num).join('')+'<td>'+action('Szczegóły','edit',b.id)+'</td></tr>'}
+ for (const bill of items) rows += homeBillRow(bill);
  }
- return '<div class="cards home-cards">'+cards+'</div>'+panel('Rachunki',action('Dodaj rachunek','add','','primary'),table(['Wydatek','Kwota','Płatnik / zapłata',...people.map(esc),''],rows));
+ const list = table(['Wydatek','Kwota','Płatnik / zapłata',...people.map(esc),''],rows);
+ return '<div class="cards home-cards">'+cards+'</div><div class="home-bills">'+
+   panel('Rachunki',action('Dodaj rachunek','add','','primary'),list)+'</div>';
 }
+
+function billIcon(path) {
+ return '<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>';
+}
+
+function homeBillRow(b) {
+ const d = detail(db,b);
+ const wallet = billIcon('M3 7V6Q3 4 5 4H18V8M3 6V18Q3 20 5 20H21V8H5Q3 8 3 6M21 12H16V16H21');
+ const state = d.paid ? 'paid' : b.dueOn && b.dueOn < warsawToday() ? 'late' : 'waiting';
+ const statusIcon = billIcon('M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0 '+(d.paid?'M7 12l3 3 7-7':'M12 6v6l4 2'));
+ const shares = d.shares.map((amount,i) =>
+   '<td class="num share"><span class="mobile-only">'+esc(people[i])+'</span>'+money(amount)+'</td>'
+ ).join('');
+ const payment = d.fromBank ? action(d.paid?'Zmień datę':'Zapisz zapłatę','bankDate',b.id) : '';
+ const controls = isClosed() ? '' :
+   '<button type="button" data-fn="edit" data-arg="'+esc(b.id)+'" aria-label="Edytuj rachunek">'+
+   billIcon('M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4')+'</button>'+
+   '<button type="button" data-fn="delBill" data-arg="'+esc(b.id)+'" aria-label="Usuń rachunek">'+
+   billIcon('M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7')+'</button>';
+ return '<tr class="bill-row"><td>'+cats[b.c]+(b.desc?'<div class="muted">'+esc(b.desc)+'</div>':'')+'</td>'+
+   num(b.amount)+'<td class="bill-info"><div>'+wallet+esc(payerName(d.payer))+'</div>'+
+   '<div class="muted '+state+'">'+statusIcon+(!d.paid && !b.dueOn?'<span class="mobile-only">Do zapłaty · </span>':'')+
+   billStatus(b,d)+'</div><div class="desktop-only">'+payment+'</div></td>'+shares+
+   '<td class="bill-actions"><div class="desktop-only">'+action('Szczegóły','edit',b.id)+'</div>'+
+   '<div class="mobile-only">'+payment+controls+'</div></td></tr>';
+}
+
 function transfers(){
  const items=db.payments.filter(p=>p.m===month).sort((a,b)=>b.date.localeCompare(a.date));
  const rows=items.map(p=>{

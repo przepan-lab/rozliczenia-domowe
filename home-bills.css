@@ -1,0 +1,60 @@
+.home-bills .mobile-only, .bill-info svg {display:none}
+.bill-row td:first-child {overflow-wrap:anywhere}
+
+@media screen and (max-width:760px) {
+  .home-bills .panel {background:transparent;border:0;overflow:visible}
+  .home-bills .panelhead, .home-bills tr {
+    background:white;
+    border:1px solid #ccd7da;
+    border-radius:12px;
+    padding:13px;
+    overflow-wrap:anywhere;
+  }
+  .home-bills .panelhead {flex-wrap:wrap;gap:6px}
+  .home-bills .panelhead button::before, .home-bills .bill-buttons button::before {content:"+ "}
+  .home-bills button {min-height:44px;font-size:15px;padding:7px 10px}
+  .home-bills .scroll {overflow:visible}
+  .home-bills .scroll table, .home-bills tbody {display:block;min-width:0;font-size:16px}
+  .home-bills thead, .home-bills .desktop-only {display:none}
+  .home-bills tr {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    margin-top:12px;
+    align-items:center;
+  }
+  .home-bills td {border:0;padding:0}
+  .home-bills td:first-child {font-weight:700;font-size:18px;line-height:1.3}
+  .home-bills td[colspan] {grid-area:2/1;font-size:15px}
+  .home-bills td:has(.bill-buttons) {grid-area:1/2/3/3}
+  .home-bills .bill-row {grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+  .bill-row td:first-child {grid-column:1/3;font-size:20px;padding-right:6px}
+  .bill-row td:first-child .muted {font-size:15px;font-weight:400;margin-top:4px}
+  .bill-row td:nth-child(2) {font-size:19px;font-weight:700;line-height:1.35;white-space:normal}
+  .bill-info, .bill-actions {grid-column:1/-1}
+  .bill-info {margin:9px 0 12px}
+  .bill-info svg {display:inline-block;vertical-align:-4px;margin-right:8px}
+  .bill-info .muted {margin-top:4px;font-weight:600}
+  .bill-info .waiting, .bill-info .waiting .urgent {color:#924e00}
+  .bill-info .paid {color:#137337}
+  .bill-info .late {color:#a6361e}
+  .bill-info .mobile-only {display:inline}
+  .home-bills .share {
+    background:#edf4f3;
+    text-align:center;
+    padding:7px 2px;
+    font-weight:700;
+    font-size:clamp(14px,4.2vw,17px);
+    white-space:normal;
+    align-self:stretch;
+  }
+  .share + .share {border-left:1px solid #cbd9d8}
+  .share:nth-child(4) {border-radius:8px 0 0 8px}
+  .share:nth-child(6) {border-radius:0 8px 8px 0}
+  .share .mobile-only {display:block;font-size:14px;font-weight:500;color:#455d60}
+  .bill-actions .mobile-only:not(:empty) {display:flex;justify-content:flex-end;gap:8px;margin-top:13px}
+  .bill-actions button {display:grid;place-items:center;min-width:44px}
+  .bill-actions [data-fn="bankDate"] {display:block;flex:1}
+  .bill-actions [data-fn="bankDate"]:first-child {font-weight:650}
+  .bill-row:not(:has(.paid)) [data-fn="bankDate"] {background:#166658;color:white}
+  .bill-row:not(:has(.paid)) [data-fn="bankDate"]::before {content:"✓ ";font-size:18px}
+}
