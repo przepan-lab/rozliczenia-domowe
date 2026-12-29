@@ -138,7 +138,7 @@ function render() {
     ursus: workshopSummary,
     pozyczki: data=>loanSummary(data,sources.czarnocin.data)
   };
-  $('view').innerHTML = Object.entries(dashboardModules).map(([id,module])=>{
+  const cards = Object.entries(dashboardModules).map(([id,module])=>{
     const {data,note,warning} = sources[id];
     let body;
     try { body = data ? views[id](data) : '<p class="no-data">'+esc(warning)+'</p>'; }
@@ -147,6 +147,12 @@ function render() {
     return '<section class="summary"><h2><a href="'+href+'">'+module.name+'<span aria-hidden="true">→</span></a></h2>'+
       body+(note?'<p class="source">'+esc(note)+'</p>':'')+'</section>';
   }).join('');
+  let plan = '';
+  if (sources.dom.data) {
+    try { plan = paymentPlan(sources.dom.data,sources.pozyczki.data?.loans,true); }
+    catch { plan = notice('Sprawdź rachunki Domu i pożyczki. Prognoza jest niedostępna.'); }
+  }
+  $('view').innerHTML = cards+plan;
 }
 window.addEventListener('storage',event=>{
   if (!event.key || event.key.startsWith('rozliczenia-domowe:')) render();

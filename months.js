@@ -27,7 +27,7 @@ function lockedPart(data, end) {
     prior(data.schedules || []), prior(data.bills).map(b => {
       if (!data.config || !detail(data,b).fromBank) return b;
       // Data obciążenia konta może być znana po zamknięciu rozliczenia.
-      const {paidOn,...invoice} = b;
+      const {paidOn,dueOn,...invoice} = b;
       return invoice;
     }), prior(data.payments), prior(data.residents || []), data.config?.map(prior),
     Object.entries(data.skipped || {}).filter(([period]) => period <= end)

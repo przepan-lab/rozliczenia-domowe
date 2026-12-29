@@ -50,6 +50,9 @@ function validate(d){
  if(d.bankChecks!==undefined && (!d.bankChecks || typeof d.bankChecks!=='object' || Array.isArray(d.bankChecks) ||
     !Object.entries(d.bankChecks).every(([m,v])=>month(m)&&int(v))))throw Error('Sprawdź salda bankowe.');
  validatePeriods(d, month);
- for(const b of d.bills)detail(d,b);
+ for(const b of d.bills){
+   if(b.dueOn!==undefined && !validDay(b.dueOn)) throw Error('Sprawdź termin płatności.');
+   detail(d,b);
+ }
  return d;
 }

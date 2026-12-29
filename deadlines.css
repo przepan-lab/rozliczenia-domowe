@@ -1,0 +1,30 @@
+.payment-plan {
+  grid-column:1/-1;
+  background:#fff;
+  border:1px solid #d5e0e1;
+  border-radius:14px;
+  padding:20px;
+  font-variant-numeric:tabular-nums;
+}
+body[data-location="dom"] .payment-plan {margin-top:20px}
+.plan-title,.plan-entry {display:flex;justify-content:space-between;align-items:center;gap:12px}
+.plan-title {flex-wrap:wrap;margin-bottom:6px}
+.plan-title span,.plan-entry .muted,.payment-plan>p.muted {font-size:14px;color:#51696e}
+.payment-plan>p.muted {margin-top:14px}
+.horizon {margin-top:12px}
+.horizon summary {cursor:pointer;padding:12px 14px;border-radius:9px;color:#194945;background:#edf5f3;font-weight:600}
+.horizon summary span+span,.horizon summary b {margin-left:24px}
+.horizon>p {padding:10px 12px}
+.plan-entry {border-bottom:1px solid #e3ebeb;padding:12px 4px;overflow-wrap:anywhere;font-size:15px}
+.plan-entry>div:last-child {text-align:right;flex-shrink:0}
+.plan-entry strong {display:block}
+.plan-entry a {color:#116358}
+.plan-entry button {margin:5px 0 0 5px}
+.urgent {color:#a6361e;font-weight:700}
+@media(max-width:700px){
+  .payment-plan {padding:14px}
+  .horizon summary span+span,.horizon summary b {display:block;margin-left:0}
+  .plan-entry button {display:block;margin-left:auto}
+  .plan-entry>div:last-child {max-width:45%}
+  .plan-entry {font-size:14px}
+}

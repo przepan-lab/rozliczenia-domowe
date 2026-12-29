@@ -29,7 +29,7 @@ function overview(){
  const items=bills.filter(b=>b.c===c);
  if(!items.length&&(c!==10 || schedule(c).mode!=='optional' || previousBills(c,shiftMonth(month,-1)).length))rows+=emptyBill(c);
  for(const b of items){const d=detail(db,b);rows+='<tr><td>'+cats[c]+(b.desc?'<div class="muted">'+esc(b.desc)+'</div>':'')+'</td>'+num(b.amount)+'<td>'+esc(payerName(d.payer))+'<div class="muted">'+
-   (b.paidOn?displayDate(b.paidOn):d.paid?'Zapłacono bez daty':'Brak zapłaty')+'</div>'+
+   billStatus(b,d)+'</div>'+
    (d.fromBank?action(d.paid?'Zmień datę':'Zapisz zapłatę','bankDate',b.id):'')+'</td>'+d.shares.map(num).join('')+'<td>'+action('Szczegóły','edit',b.id)+'</td></tr>'}
  }
  return '<div class="cards home-cards">'+cards+'</div>'+panel('Rachunki',action('Dodaj rachunek','add','','primary'),table(['Wydatek','Kwota','Płatnik / zapłata',...people.map(esc),''],rows));
@@ -78,10 +78,11 @@ function bill(b,c,draft){
  const source=b??draft;
  const category=b?.c??c??0,defaults=i=>effective(db.config[i],month);
  const s=source?.override??defaults(category);
- modal(b?'Szczegóły rachunku':'Nowy rachunek',sel('cat','Kategoria',cats.map((n,i)=>[i,n]),category)+moneyField(source?.amount)+meterFields(b)+scopeControl()+'<label>Opis<input id="desc" maxlength="500" value="'+esc(source?.desc??'')+'"></label><div id="split">'+ruleFields(s)+'</div>'+paidFields()+'<p class="muted" id="calculation"></p>'+(b?action('Usuń rachunek','delBill',b.id,'danger'):''),()=>{
+ modal(b?'Szczegóły rachunku':'Nowy rachunek',sel('cat','Kategoria',cats.map((n,i)=>[i,n]),category)+moneyField(source?.amount)+meterFields(b)+scopeControl()+'<label>Opis<input id="desc" maxlength="500" value="'+esc(source?.desc??'')+'"></label><div id="split">'+ruleFields(s)+'</div>'+dueField(b)+paidFields()+'<p class="muted" id="calculation"></p>'+(b?action('Usuń rachunek','delBill',b.id,'danger'):''),()=>{
  const c=+$('cat').value,desc=$('desc').value.trim();if(c===10&&!desc)throw Error('Wpisz opis wydatku INNE dom.');
  const value={id:b?.id??crypto.randomUUID(),m:month,c,desc,amount:Math.round(+$('amt').value*100)};
  value.paidOn=$('paid').checked ? $('paidOn').value : '';
+ saveDueDate(value);
  readMeter(value);
  const cfg=ruleValue(),def=defaults(c);if(cfg.rule!==def.rule||cfg.payer!==def.payer||(cfg.rule==='own'&&String(def.weights)!==String(cfg.weights)))value.override=cfg;
  commit(d=>{
@@ -111,6 +112,8 @@ const from=()=>inp('from','Obowiązuje od miesiąca','month',month,'min="2026-11
 function replaceAt(list,entry){return [...list.filter(s=>s.m!==entry.m),entry]}
 const actions={
  bankDate,cashSettings,
+ billMonth:m=>{page='Rozliczenie';selectMonth(m)},
+ setDue:id=>bankDate(id,false),
  close:closePeriod, reopen:reopenPeriod, go:selectMonth,
  page:n=>{page=n;render()},report:i=>modal('Raport miesięczny',report(+i),()=>{$('printout').innerHTML=report(+i);window.print()},'Drukuj / zapisz PDF'),
  add:openBillMenu,

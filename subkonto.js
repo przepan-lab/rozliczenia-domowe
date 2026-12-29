@@ -34,7 +34,7 @@ function homeLoans() {
     note = 'Brak danych o pożyczkach. Połącz Dysk Google lub sprawdź moduł Pożyczki.';
   }
   if (data && (data.location!=='loans' || !Array.isArray(data.loans))) throw Error('Sprawdź kopię pożyczek.');
-  return {loans:(data?.loans || []).filter(l=>l.borrower==='Dom'),note};
+  return {loans:(data?.loans || []).filter(l=>l.borrower==='Dom'),note,hasLoansData:!!data};
 }
 
 // Okres rozliczenia wyznacza udziały, data operacji wyznacza stan konta.
@@ -73,7 +73,7 @@ function cashLedger(data,period,loans) {
 
 function subaccount() {
   try {
-    const {loans,note} = homeLoans();
+    const {loans,note,hasLoansData} = homeLoans();
     const {opening,closing,debt,rows,pending} = cashLedger(db,month,loans);
     const bank = db.bankChecks?.[month];
     const line = (name,value) => '<div class="line"><span>'+name+'</span><b>'+money(value)+'</b></div>';
@@ -83,11 +83,11 @@ function subaccount() {
     const missing = pending.length ? panel('Bez daty zapłaty · '+pending.length,'',
       '<p class="chart-note">Te rachunki nie obciążają jeszcze subkonta.</p>'+
       table(['Za miesiąc','Rachunek','Kwota',''],pending.map(b=>'<tr><td>'+b.m+'</td><td>'+
-        esc(billLabel(b))+'</td>'+num(b.amount)+'<td>'+action('Zapisz zapłatę','bankDate',b.id)+'</td></tr>').join(''))) : '';
+        esc(billLabel(b))+'<div class="muted">'+billStatus(b,detail(db,b))+'</div></td>'+num(b.amount)+'<td>'+action('Zapisz zapłatę','bankDate',b.id)+action('Termin','setDue',b.id)+'</td></tr>').join(''))) : '';
     const operations = rows.map(r=>'<tr><td>'+displayDate(r.date)+'</td><td>'+esc(r.label)+'</td>'+
       num(r.amount)+num(r.balance)+'</tr>').join('');
     return panel('Subkonto Domu',action('Ustaw salda','cashSettings'),' <div class="chart-note">'+summary+
-      '<p class="muted">'+esc(note)+' · pożyczający Dom</p></div>')+missing+
+      '<p class="muted">'+esc(note)+' · pożyczający Dom</p></div>')+paymentPlan(db,hasLoansData?loans:null)+missing+
       panel('Operacje według daty','',operations ? table(['Data','Operacja','Kwota','Saldo'],operations) :
         '<p class="empty">Brak operacji w tym miesiącu.</p>');
   } catch (error) {
@@ -124,14 +124,16 @@ function wirePaid(b,payer) {
   check.onchange();
 }
 
-function bankDate(id) {
+function bankDate(id,markPaid=true) {
   const b = db.bills.find(item=>item.id===id);
   if (!detail(db,b).fromBank) return;
-  modal('Zapłata z subkonta','<p>'+esc(billLabel(b))+' · '+money(b.amount)+'</p>'+paidFields(),
+  modal(markPaid?'Zapłata z subkonta':'Termin płatności','<p>'+esc(billLabel(b))+' · '+money(b.amount)+'</p>'+dueField(b)+paidFields(),
     ()=>commit(data=>{
-      data.bills.find(item=>item.id===id).paidOn = $('paid').checked ? $('paidOn').value : '';
+      const item = data.bills.find(item=>item.id===id);
+      saveDueDate(item);
+      item.paidOn = $('paid').checked ? $('paidOn').value : '';
     }));
   wirePaid(b,bankPayer);
-  $('paid').checked = true;
+  $('paid').checked = markPaid;
   $('paid').onchange();
 }
