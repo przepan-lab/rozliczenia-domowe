@@ -12,7 +12,9 @@
   const baseKey = key + ':drive-base';
   const button = $('connectDrive');
   const dialog = $('versions');
+  const sessionKey = 'rozliczenia-domowe:drive-session:' + clientId;
   let token = '';
+  let expiresAt = 0;
   let expiry, timer;
   let busy = false;
   let pending = false;
@@ -55,13 +57,43 @@
     }
   }
 
+  // All four pages share the current tab. Never put credentials in the
+  // settlement data, backups, URLs or persistent local storage.
+  function connect(accessToken, deadline) {
+    token = accessToken;
+    expiresAt = deadline;
+    clearTimeout(expiry);
+    expiry = setTimeout(() => disconnect('Sesja wygasła. Połącz ponownie.'), deadline - Date.now());
+    paused = false;
+    button.textContent = 'Synchronizuj';
+    $('disconnectDrive').hidden = false;
+    sync();
+  }
+
+  function restoreConnection() {
+    try {
+      const session = JSON.parse(sessionStorage.getItem(sessionKey));
+      if (!session) return;
+      if (typeof session.token !== 'string' || !session.token ||
+          !Number.isFinite(session.expiresAt) || session.expiresAt <= Date.now()) {
+        disconnect('Sesja wygasła. Połącz ponownie.');
+        return;
+      }
+      connect(session.token, session.expiresAt);
+    } catch {
+      // Manual login still works if the browser blocks session storage.
+    }
+  }
+
   function disconnect(message) {
+    try { sessionStorage.removeItem(sessionKey); } catch {}
+    expiresAt = 0;
     token = '';
     if (isLoans) updateFund(null);
     if (isHome) updateLoans(null);
     clearTimeout(timer);
     clearTimeout(expiry);
-    button.disabled = false;
+    button.disabled = busy;
     button.textContent = 'Połącz z Dyskiem Google';
     $('disconnectDrive').hidden = true;
     if (dialog.open) dialog.close();
@@ -70,12 +102,17 @@
 
   async function drive(path, options = {}) {
     if (!token) throw Error('Połącz ponownie z Dyskiem Google.');
+    if (Date.now() >= expiresAt) {
+      disconnect('Sesja wygasła. Połącz ponownie.');
+      throw Error('Sesja wygasła. Połącz ponownie.');
+    }
     const response = await fetch('https://www.googleapis.com/' + path, {
       ...options,
       headers: {...options.headers, Authorization: 'Bearer ' + token},
       cache: 'no-store',
       signal: AbortSignal.timeout(30000)
     });
+    if (!token) throw Error('Sesja zakończona.');
     if (response.status === 401) {
       disconnect('Sesja wygasła.');
       throw Error('Sesja wygasła. Połącz ponownie.');
@@ -291,15 +328,29 @@
         if (!result.access_token || !result.scope?.split(' ').includes(scope)) {
           return disconnect('Brak zgody na dostęp do folderu aplikacji.');
         }
-        token = result.access_token;
-        expiry = setTimeout(() => disconnect('Sesja wygasła. Połącz ponownie.'), result.expires_in * 1000);
-        button.textContent = 'Synchronizuj';
-        $('disconnectDrive').hidden = false;
-        sync();
+        const lifetime = Number(result.expires_in);
+        if (!Number.isFinite(lifetime) || lifetime <= 0) return disconnect('Nieprawidłowy czas sesji Google.');
+        const deadline = Date.now() + lifetime * 1000;
+        try {
+          sessionStorage.setItem(sessionKey, JSON.stringify({token:result.access_token, expiresAt:deadline}));
+        } catch {
+          // Keep the connection in this page when tab storage is unavailable.
+        }
+        connect(result.access_token, deadline);
       }
     });
     button.disabled = true;
     status('Logowanie do Google…');
     client.requestAccessToken({prompt:'select_account'});
   };
+  // A page restored from browser history may have a stale account or local copy.
+  window.addEventListener('pagehide', () => {
+    clearTimeout(expiry);
+    clearTimeout(timer);
+    token = '';
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) window.location.reload();
+  });
+  restoreConnection();
 })();
