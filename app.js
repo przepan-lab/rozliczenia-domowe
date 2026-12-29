@@ -36,7 +36,15 @@ function overview(){
 }
 function transfers(){
  const items=db.payments.filter(p=>p.m===month).sort((a,b)=>b.date.localeCompare(a.date));
- return panel('Wpłaty i zwroty',action('Dodaj przelew','pay',2,'primary'),items.length?table(['Data','Osoba','Rodzaj','Kwota',''],items.map(p=>'<tr><td>'+esc(p.date)+'</td><td>'+esc(people[p.person])+'</td><td>'+(p.amount>0?'Wpłata na subkonto':'Zwrot z subkonta')+'</td>'+num(Math.abs(p.amount))+'<td>'+action('Edytuj','editPay',p.id)+'</td></tr>').join('')):'<p class="empty">Brak przelewów przypisanych do tego miesiąca.</p>');
+ const rows=items.map(p=>{
+   const type=p.amount>0?'Wpłata na subkonto':'Zwrot z subkonta';
+   const comment=p.comment?'<div class="muted" style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(p.comment)+'</div>':'';
+   return '<tr><td>'+esc(p.date)+'</td><td>'+esc(people[p.person])+'</td><td>'+type+comment+'</td>'+
+     num(Math.abs(p.amount))+'<td>'+action('Edytuj','editPay',p.id)+'</td></tr>';
+ }).join('');
+ const body=rows?table(['Data','Osoba','Rodzaj / komentarz','Kwota',''],rows):
+   '<p class="empty">Brak przelewów przypisanych do tego miesiąca.</p>';
+ return panel('Wpłaty i zwroty',action('Dodaj przelew','pay',2,'primary'),body);
 }
 function settings(){
  const groups=effective(db.residents,month).groups;
@@ -90,8 +98,14 @@ function bill(b,c,draft){
  $('cat').onchange=()=>{$('split').innerHTML=ruleFields(defaults(+$('cat').value));setup()};setup();
 }
 function payment(i,p){
- modal('Wpłata lub zwrot',sel('person','Osoba',personOpts,i)+sel('direction','Rodzaj przelewu',[[1,'Wpłata na subkonto'],[-1,'Zwrot z subkonta']],p?.amount<0?-1:1)+moneyField(Math.abs(p?.amount??0))+inp('date','Data przelewu','date',p?.date??today())+inp('period','Za miesiąc','month',p?.m??month,'min="2026-11"')+(p?action('Usuń przelew','delPay',p.id,'danger'):''),()=>{
- const item={id:p?.id??crypto.randomUUID(),person:+$('person').value,amount:Math.round(+$('amt').value*100)*+$('direction').value,m:$('period').value,date:$('date').value};commit(d=>{d.payments=d.payments.filter(x=>x.id!==item.id);d.payments.push(item)})});
+ modal('Wpłata lub zwrot',sel('person','Osoba',personOpts,i)+sel('direction','Rodzaj przelewu',[[1,'Wpłata na subkonto'],[-1,'Zwrot z subkonta']],p?.amount<0?-1:1)+moneyField(Math.abs(p?.amount??0))+inp('date','Data przelewu','date',p?.date??today())+inp('period','Za miesiąc','month',p?.m??month,'min="2026-11"')+
+   '<label>Komentarz (opcjonalnie)<textarea id="paymentComment" rows="2" maxlength="500" placeholder="Np. za SOLID, za internet">'+
+   esc(p?.comment??'')+'</textarea></label>'+
+   (p?action('Usuń przelew','delPay',p.id,'danger'):''),()=>{
+ const item={id:p?.id??crypto.randomUUID(),person:+$('person').value,amount:Math.round(+$('amt').value*100)*+$('direction').value,m:$('period').value,date:$('date').value};
+ const comment=$('paymentComment').value.trim();
+ if(comment) item.comment=comment;
+ commit(d=>{d.payments=d.payments.filter(x=>x.id!==item.id);d.payments.push(item)})});
 }
 const from=()=>inp('from','Obowiązuje od miesiąca','month',month,'min="2026-11"');
 function replaceAt(list,entry){return [...list.filter(s=>s.m!==entry.m),entry]}
