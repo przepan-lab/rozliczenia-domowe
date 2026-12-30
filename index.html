@@ -4,6 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pulpit · Rozliczenia domowe</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#12333e">
+<meta name="apple-mobile-web-app-title" content="Rozliczenia">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<script defer src="install.js?v=26"></script>
+
   <link rel="stylesheet" href="style.css?v=23">
   <link rel="stylesheet" href="dashboard.css?v=25">
 <link rel="stylesheet" href="deadlines.css?v=20"></head>
@@ -11,6 +18,7 @@
 <header>
   <div class="brand"><a class="logo" href="./" aria-label="Pulpit" title="Pulpit" aria-current="page">⌂</a> Rozliczenia domowe</div>
   <div class="sync">
+    <button id="installApp" hidden>Zainstaluj aplikację</button>
     <span id="driveState" role="status">Dane z tego urządzenia</span>
     <button id="connectDrive">Połącz z Dyskiem Google</button>
     <button id="disconnectDrive" hidden>Rozłącz</button>
@@ -36,6 +44,14 @@
   </div>
   <div id="view"></div>
 </main>
+<dialog id="installHelp" aria-labelledby="installTitle">
+  <h2 id="installTitle">Instalacja aplikacji</h2>
+  <p><strong>iPhone i iPad</strong><br>Otwórz pulpit w Safari. Wybierz Udostępnij → Do ekranu początkowego. Włącz opcję otwierania jako aplikacji i stuknij Dodaj.</p>
+  <p><strong>Android</strong><br>W menu przeglądarki wybierz Zainstaluj aplikację lub Dodaj do ekranu głównego.</p>
+  <p><strong>Komputer i Chromebook</strong><br>W Chrome lub Edge użyj ikony instalacji na pasku adresu albo opcji instalacji w menu przeglądarki.</p>
+  <p class="muted">Po pierwszym uruchomieniu połącz się z Dyskiem Google i sprawdź dane w każdym module.</p>
+  <form method="dialog" class="actions"><button>Zamknij</button></form>
+</dialog>
 <script src="common.js?v=19"></script>
 <script src="insights.js?v=16"></script>
 <script src="recurring.js?v=16"></script>
