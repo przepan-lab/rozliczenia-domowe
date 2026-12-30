@@ -22,3 +22,24 @@ header #driveState.warn {color:#ffdcaa}
   header .sync {justify-content:flex-start}
   h1 {font-size:25px}
 }
+
+.checks {
+  grid-column:1/-1;
+  background:white;
+  border:1px solid #d5e0e1;
+  border-radius:14px;
+  padding:0 18px;
+  overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums;
+}
+.checks summary {cursor:pointer;font-size:19px;font-weight:650;padding:15px 0}
+.checks summary span {display:inline-block;font-size:14px;color:#186256;background:#edf5f3;border-radius:8px;padding:4px 10px;margin-left:10px}
+.checks.flagged summary span {color:#82430d;background:#fff2dc}
+.checks a {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid #e3ebeb;color:#174e4c;text-decoration:none}
+.checks a:hover strong {text-decoration:underline}
+.checks small {display:block;color:#30484c;font-size:15px}
+.checks p {font-size:14px;color:#52686c;margin:12px 0}
+@media(max-width:520px) {
+  .checks {padding:0 13px}
+  .checks summary span {display:block;width:fit-content;margin:6px 0 0}
+}
