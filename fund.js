@@ -441,17 +441,11 @@ document.addEventListener('click', event => {
   });
 });
 
-$('file').onchange = async event => {
-  const file = event.target.files[0];
-  if (!file) return;
-  const original = raw;
-  try {
-    const data = validate(JSON.parse(await file.text()));
-    if (raw!==original) throw Error('Dane zostały zmienione. Ponów import.');
+function importBackup(data) {
+    validate(data);
     if (confirm((raw?'Zastąpić bieżące dane Czarnocina? ':'Wczytać historię Czarnocina? ')+fundSummary(data))) save(data);
-  } catch (error) { alert(error.message); }
-  finally { event.target.value=''; }
-};
+}
+
 renderMonthPicker();
 render();
 

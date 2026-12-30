@@ -151,13 +151,16 @@ const actions={
 };
 function remove(collection,id){if(confirm('Usunąć ten wpis?')){commit(d=>{d[collection]=d[collection].filter(x=>x.id!==id)});$('dialog').close()}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-fn]');if(b)try{actions[b.dataset.fn](b.dataset.arg)}catch(err){alert(err.message)}});
-$('file').onchange=async e=>{try{const f=e.target.files[0];if(!f)return;const next=validate(JSON.parse(await f.text()));if(db.closedThrough && (!next.closedThrough || next.closedThrough < db.closedThrough))throw Error('Najpierw otwórz zamknięte miesiące, których dotyczy przywracana kopia.');
+function importBackup(data) {
+ const next = validate(data);
+ if(db.closedThrough && (!next.closedThrough || next.closedThrough < db.closedThrough))throw Error('Najpierw otwórz zamknięte miesiące, których dotyczy przywracana kopia.');
  checkLock(db,next);
  if(confirm('Zastąpić bieżące dane kopią zawierającą '+next.bills.length+' rachunków i '+next.payments.length+' przelewów?')) {
    commit(d=>{delete d.openingCash;delete d.bankChecks;delete d.schedules;delete d.skipped;delete d.closedThrough;Object.assign(d,next)});
    refreshOpeningMonth();
  }
-}catch(err){alert('Nie udało się wczytać kopii. '+err.message)}finally{e.target.value=''}};
+}
+
 renderMonthPicker();
 render();
 

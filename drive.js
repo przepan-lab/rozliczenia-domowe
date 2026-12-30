@@ -99,6 +99,8 @@
     button.textContent = 'Połącz z Dyskiem Google';
     $('disconnectDrive').hidden = true;
     if (dialog?.open) dialog.close();
+    archive.reset();
+    archive.button.disabled = busy;
     status(message, true);
   }
 
@@ -124,7 +126,7 @@
   }
 
   // Each save creates a snapshot. Concurrent saves sharing a parent both survive.
-  async function currentVersions(name = fileName) {
+  async function listFiles(name) {
     const params = new URLSearchParams({
       spaces: 'appDataFolder',
       q: "name = '" + name + "' and trashed = false",
@@ -139,22 +141,27 @@
       files.push(...page.files);
       if (page.nextPageToken) params.set('pageToken', page.nextPageToken);
     } while (page.nextPageToken);
+    return files.sort((a,b) => Date.parse(b.createdTime) - Date.parse(a.createdTime));
+  }
+
+  async function currentVersions(name = fileName) {
+    const files = await listFiles(name);
     const parents = new Set(files.flatMap(file => Object.values(file.appProperties || {})));
     const heads = files.filter(file => !parents.has(file.id));
     if (files.length && !heads.length) throw Error('Nie udało się ustalić wersji bieżącej.');
     return {heads, parents};
   }
 
-  async function upload(data, parents) {
+  async function upload(data, parents, name = fileName, properties = {}) {
     const meta = {
-      name: fileName,
+      name,
       parents: ['appDataFolder'],
       mimeType: 'application/json',
-      appProperties: Object.fromEntries(parents.map((file, i) => ['parent' + i, file.id]))
+      appProperties: {...properties, ...Object.fromEntries(parents.map((file, i) => ['parent' + i, file.id]))}
     };
     const boundary = crypto.randomUUID();
     const part = value => '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(value) + '\r\n';
-    return drive('upload/drive/v3/files?uploadType=multipart&fields=id', {
+    return drive('upload/drive/v3/files?uploadType=multipart&fields=id,createdTime', {
       method: 'POST',
       headers: {'Content-Type': 'multipart/related; boundary=' + boundary},
       body: part(meta) + part(data) + '--' + boundary + '--\r\n'
@@ -270,7 +277,13 @@
     }
   }
 
-  // The dashboard only reads snapshots. Resolve divergent versions in their own module.
+  const archive = setupArchive({
+    dashboard, fileName, listFiles, upload, drive, currentVersions,
+    connected: () => !!token,
+    ready: () => !busy && !pending && !paused && !!token
+  });
+
+  // The dashboard never writes to the individual settlement files.
   async function readDashboard() {
     const snapshots = {};
     const results = await Promise.allSettled(Object.entries(dashboardModules).map(async ([id, module]) => {
@@ -279,13 +292,17 @@
     if (!token) throw Error('Połącz ponownie z Dyskiem Google.');
     if (results.some(result => result.status === 'rejected')) throw Error('Sprawdź połączenie z Dyskiem.');
     updateDashboard(snapshots);
-    return Object.values(snapshots).every(snapshot => !snapshot.error);
+    const complete = Object.values(snapshots).every(snapshot => !snapshot.error);
+    if (complete) await archive.saveBundle(snapshots);
+    else archive.message('Kopia zbiorcza czeka na rozwiązanie problemu z synchronizacją.');
+    return complete;
   }
 
   async function sync() {
-    if (!token || busy) return;
+    if (!token || busy || archive.dialog.open) return;
     clearTimeout(timer);
     busy = true;
+    archive.button.disabled = true;
     pending = false;
     button.disabled = true;
     $('disconnectDrive').disabled = true;
@@ -301,6 +318,7 @@
       status('Brak synchronizacji. ' + error.message, true);
     } finally {
       busy = false;
+      archive.button.disabled = false;
       button.disabled = false;
       $('disconnectDrive').disabled = false;
       if (pending && token && localStorage.getItem(key) === raw) schedule();
@@ -308,6 +326,7 @@
   }
 
   function schedule() {
+    archive.button.disabled = true;
     clearTimeout(timer);
     status('Zapisano lokalnie. Oczekiwanie na synchronizację…');
     timer = setTimeout(sync, 900);
@@ -323,6 +342,7 @@
     if (event.key === key && event.newValue !== raw) {
       paused = true;
       clearTimeout(timer);
+      archive.button.disabled = busy;
       status('Dane zmieniono w innej karcie. Odśwież stronę.', true);
     }
   });

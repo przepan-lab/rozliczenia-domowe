@@ -207,19 +207,15 @@ document.addEventListener('click', event => {
   catch (error) { alert(error.message); }
 });
 
-$('file').onchange = async event => {
-  const file = event.target.files[0];
-  if (!file) return;
-  event.target.value = '';
-  try {
-    const next = validate(JSON.parse(await file.text()));
+function importBackup(data) {
+    const next = validate(data);
     if (confirm('Zastąpić dane Ursusa wybraną kopią?')) {
       persist(next);
       monthChosen = false;
       refreshOpeningMonth();
     }
-  } catch (error) { alert(error.message); }
-};
+}
+
 
 function ursusSheet(data) {
   const last = [...data.bills,...data.payments].reduce((end,row) => row.m > end ? row.m : end,

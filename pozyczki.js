@@ -229,15 +229,11 @@ document.addEventListener('click',event => {
   } catch (error) { alert(error.message); }
 });
 
-$('file').onchange = async event => {
-  const file = event.target.files[0];
-  if (!file) return;
-  event.target.value = '';
-  try {
-    const next = validate(JSON.parse(await file.text()));
+function importBackup(data) {
+    const next = validate(data);
     if (confirm('Zastąpić pożyczki i historię spłat wybraną kopią?')) save(next);
-  } catch (error) { alert(error.message); }
-};
+}
+
 window.addEventListener('storage',event => {
   if (!event.key || event.key===fundKey || event.key===fundKey+':drive-base') updateFund(null);
 });
