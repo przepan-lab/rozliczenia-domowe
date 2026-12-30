@@ -111,3 +111,22 @@ body[data-fund] .muted{white-space:pre-line}
  header .tools:has(#exportHistory) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
  header #exportHistory {grid-column:1/-1}
 }
+
+#connectDrive {
+  white-space:nowrap;
+  flex-shrink:0;
+  display:inline-flex;
+  align-items:center;
+  gap:10px;
+  min-height:44px;
+  background:#fff;
+  color:#1f4048;
+  border-color:#bccbce;
+}
+#connectDrive:hover {background:#f1f6fa}
+#connectDrive::before {
+  content:"";
+  width:20px;
+  height:20px;
+  background:center / contain no-repeat url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2048%22%3E%3Cpath%20fill%3D%22%23EA4335%22%20d%3D%22M24%209.5c3.54%200%206.71%201.22%209.21%203.6l6.85-6.85C35.9%202.38%2030.47%200%2024%200%2014.62%200%206.51%205.38%202.56%2013.22l7.98%206.19C12.43%2013.72%2017.74%209.5%2024%209.5z%22%2F%3E%3Cpath%20fill%3D%22%234285F4%22%20d%3D%22M47.49%2024.55c0-1.57-.15-3.09-.38-4.55H24v9.02h13.22c-.59%202.96-2.31%205.48-4.91%207.18l7.73%205.99c4.51-4.18%207.45-10.36%207.45-17.64z%22%2F%3E%3Cpath%20fill%3D%22%23FBBC05%22%20d%3D%22M10.53%2028.59C10.04%2027.14%209.76%2025.6%209.76%2024s.28-3.14.77-4.59l-7.98-6.19C.92%2016.46%200%2020.12%200%2024c0%203.88.92%207.54%202.56%2010.78z%22%2F%3E%3Cpath%20fill%3D%22%2334A853%22%20d%3D%22M24%2048c6.48%200%2011.93-2.13%2015.91-5.81l-7.73-5.99c-2.15%201.45-4.92%202.3-8.18%202.3-6.26%200-11.57-4.22-13.47-9.91l-7.98%206.19C6.51%2042.62%2014.62%2048%2024%2048z%22%2F%3E%3C%2Fsvg%3E");
+}
