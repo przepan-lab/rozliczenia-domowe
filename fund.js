@@ -154,8 +154,8 @@ function fundingData(value) {
   return {bankOnly:true};
 }
 
-function deductions(m,i) {
-  return fundSum(db.bills,b => b.m === m && b.offset === i);
+function deductions(m,i,data=db) {
+  return fundSum(data.bills,b => b.m === m && b.offset === i);
 }
 
 function suggestPayment() {
@@ -449,7 +449,7 @@ function importBackup(data) {
 renderMonthPicker();
 render();
 
-function fundSheet(data) {
+function fundSheet(data, [family] = []) {
   const end = [...data.payments,...data.bills,...data.interest].reduce((last,r)=>r.m>last?r.m:last,month);
   const periods = [];
   for (let m=start; m<=end; m=shiftMonth(m,1)) {
@@ -467,33 +467,83 @@ function fundSheet(data) {
     });
     lines.push('<row r="'+n+'">'+cells.join('')+'</row>');
   }
-  const all = periods.map(totals);
-  line('Czarnocin · wpłaty',periods,true);
-  data.families.forEach((name,i)=>line(name,periods.map(m=>fundSum(data.payments,r=>r.person===i && r.m===m))));
-  line('Odsetki',all.map(t=>t.interest));
-  line('Wydatki',periods,true);
-  categories.forEach((name,i)=>line(name,periods.map(m=>fundSum(data.bills,r=>r.c===i && r.m===m))));
-  line('Łączne wydatki',all.map(t=>t.bills));
-  line('Wypłaty z konta',all.map(t=>t.outflow));
-  line('Potrącenia ze składek',periods,true);
-  data.families.forEach((name,i)=>line(name,periods.map(m=>deductions(m,i))));
-  line('Razem potrącenia',all.map(t=>t.offsets));
-  line('Saldo konta',all.map(t=>t.closing));
-  line('Należne składki',periods,true);
-  data.families.forEach((name,i)=>line(name,periods.map(m=>monthlyDue(i,m))));
-  line('Razem należne składki',periods.map(totalDue));
-  line('Saldo składek od XI 2026',periods,true);
-  data.families.forEach((name,i)=>line(name,periods.map(m=>familyBalance(m,i))));
-  return '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="1" width="38" customWidth="1"/><col min="2" max="'+(periods.length+1)+'" width="16" customWidth="1"/></cols><sheetData>'+lines.join('')+'</sheetData></worksheet>';
+  const all = periods.map(m => fundTotals(data,m));
+  const paid = (m,i) => fundSum(data.payments,r => r.person === i && r.m === m);
+  function familyRows(title,calculate) {
+    line(title,periods,true);
+    data.families.forEach((name,i) => line(name,periods.map(m => calculate(m,i,data))));
+  }
+
+  if (family === undefined) {
+    familyRows('Czarnocin · wpłaty',paid);
+    familyRows('Potrącenia ze składek',deductions);
+    familyRows('Należne składki od XI 2026',(m,i) => monthlyDue(i,m,data));
+    line('Razem należne składki',periods.map(m => totalDue(m,data)));
+    familyRows('Saldo składek od XI 2026',familyBalance);
+  } else {
+    line('Czarnocin · '+data.families[family],periods,true);
+    line('Wpłaty rodziny na konto',periods.map(m => paid(m,family)));
+    line('Potrącenia rodziny',periods.map(m => deductions(m,family,data)));
+    line('Razem zaliczono na składki',periods.map(m => paid(m,family)+deductions(m,family,data)));
+    line('Należna składka od XI 2026',periods.map(m => monthlyDue(family,m,data)));
+    line('Saldo składek od XI 2026 (− zaległość)',periods.map(m => familyBalance(m,family,data)));
+  }
+  line('Wspólny fundusz · zł',periods,true);
+  line('Saldo na początek miesiąca',all.map(t => t.opening));
+  line('Wpłaty wszystkich rodzin na konto',all.map(t => t.payments));
+  line('Odsetki',all.map(t => t.interest));
+  line('Wypłaty z konta',all.map(t => t.outflow));
+  line('Saldo na koniec miesiąca',all.map(t => t.closing));
+  line('Wydatki funduszu · zł',periods,true);
+  categories.forEach((name,i) => line(name,periods.map(m => fundSum(data.bills,r => r.c === i && r.m === m))));
+  line('Łączne wydatki',all.map(t => t.bills));
+  line('W tym potrącenia ze składek',all.map(t => t.offsets));
+  return '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="43" customWidth="1"/><col min="2" max="'+(periods.length+1)+'" width="16" customWidth="1"/></cols><sheetData>'+lines.join('')+'</sheetData></worksheet>';
 }
 
-$('exportHistory').onclick = async () => {
-  try {
-    const file = await historyWorkbook(db,[],fundSheet,'Czarnocin');
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(file);
-    link.download = 'Czarnocin-'+today()+'.xlsx';
-    link.click();
-    setTimeout(()=>URL.revokeObjectURL(link.href),60000);
-  } catch (error) { alert(error.message); }
+function updateReportOptions() {
+  $('reportInfo').textContent = $('reportScope').value === 'all'
+    ? 'Pełna historia z wpłatami i saldami wszystkich rodzin.'
+    : 'Wpłaty wybranej rodziny oraz wspólne koszty i saldo funduszu za każdy miesiąc. Saldo składek liczymy od listopada 2026 r.';
+  $('reportStatus').textContent = '';
+}
+
+$('exportHistory').onclick = () => {
+  const families = db.families.map((name,i) => [i,name]);
+  $('reportScope').innerHTML = opts([['all','Zestawienie zbiorcze'],...families],'all');
+  updateReportOptions();
+  const sample = new File(['xlsx'],'Czarnocin.xlsx',{type:historyMime});
+  $('shareReport').hidden = !navigator.share || !navigator.canShare?.({files:[sample]});
+  $('reportDialog').showModal();
 };
+
+$('reportScope').onchange = updateReportOptions;
+$('downloadReport').onclick = () => exportFund(false);
+$('shareReport').onclick = () => exportFund(true);
+
+async function exportFund(share) {
+  const scope = $('reportScope').value;
+  const persons = scope === 'all' ? [] : [Number(scope)];
+  const label = scope === 'all' ? 'zbiorczy' : db.families[scope].replace(/[^\p{L}\p{N}-]+/gu,'-');
+  const name = 'Czarnocin-'+label+'-'+today()+'.xlsx';
+  const status = $('reportStatus');
+  status.textContent = '';
+  try {
+    const blob = await historyWorkbook(db,persons,fundSheet,'Czarnocin');
+    if (share) {
+      const file = new File([blob],name,{type:historyMime});
+      await navigator.share({files:[file]});
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href),60000);
+    status.textContent = 'Przygotowano plik '+name;
+  } catch (error) {
+    if (error.name !== 'AbortError') status.textContent = share
+      ? 'Udostępnianie się nie powiodło. Pobierz XLSX i dołącz plik do wiadomości.'
+      : 'Błąd eksportu. '+error.message;
+  }
+}
