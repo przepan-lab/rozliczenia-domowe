@@ -1,10 +1,10 @@
 'use strict';
 
 const prefix = 'rozliczenia-domowe-shell-';
-const cacheName = prefix + '26';
+const cacheName = prefix + '29';
 const pages = ['index.html','dom.html','czarnocin.html','ursus.html','pozyczki.html'];
 const resources = [
-  ...pages, 'manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png',
+  ...pages, 'reports.js','reports.css','jspdf.umd.min.js','report-font.js', 'manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png',
   'style.css','dashboard.css','deadlines.css','home-bills.css','install.js',
   'common.js','insights.js','recurring.js','model.js','history.js','months.js',
   'balances.js','dashboard.js','app.js','fund.js','ursus.js','pozyczki.js',

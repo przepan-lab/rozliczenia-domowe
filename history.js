@@ -6,8 +6,8 @@ function columnName(n) {
  while(n>0){n--;s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)}
  return s;
 }
-function historySheet(data, persons) {
- const last=[...data.bills,...data.payments].reduce((end,item)=>item.m>end?item.m:end,start);
+function historySheet(data, persons, through = start) {
+ const last=[...data.bills,...data.payments].reduce((end,item)=>item.m>end?item.m:end,through);
  const months=[];
  for(let [y,m]=start.split('-').map(Number);;){
   const key=y+'-'+String(m).padStart(2,'0'); months.push(key);
@@ -107,3 +107,76 @@ function zipWorkbookFiles(files){
  end.setUint32(12,centralSize,true);end.setUint32(16,offset,true);
  return new Blob([...local,...central,end.buffer],{type:historyMime});
 }
+
+function fundHistory(data, [family], categories, month) {
+  const start = '2021-04';
+  const deductions = (m,i) => fundSum(data.bills,b => b.m === m && b.offset === i);
+  const end = [...data.payments,...data.bills,...data.interest].reduce((last,r)=>r.m>last?r.m:last,month);
+  const periods = [];
+  for (let m=start; m<=end; m=shiftMonth(m,1)) {
+    if (periods.length>=16383) throw Error('Historia przekracza limit kolumn w Excelu.');
+    periods.push(m);
+    if (m==='9999-12') break;
+  }
+  const lines = [];
+  function line(label,values,header=false) {
+    const n = lines.length+1;
+    const cells = [label,...values].map((v,i)=>{
+      const ref = columnName(i+1)+n;
+      if (typeof v==='number') return '<c r="'+ref+'" s="2"><v>'+v/100+'</v></c>';
+      return '<c r="'+ref+'" s="'+(header?1:0)+'" t="inlineStr"><is><t>'+xEsc(v)+'</t></is></c>';
+    });
+    lines.push('<row r="'+n+'">'+cells.join('')+'</row>');
+  }
+  const all = periods.map(m => fundTotals(data,m));
+  const paid = (m,i) => fundSum(data.payments,r => r.person === i && r.m === m);
+  function familyRows(title,calculate) {
+    line(title,periods,true);
+    data.families.forEach((name,i) => line(name,periods.map(m => calculate(m,i,data))));
+  }
+
+  if (family === undefined) {
+    familyRows('Czarnocin · wpłaty',paid);
+    familyRows('Potrącenia ze składek',deductions);
+    familyRows('Należne składki od XI 2026',(m,i) => monthlyDue(i,m,data));
+    line('Razem należne składki',periods.map(m => totalDue(m,data)));
+    familyRows('Saldo składek od XI 2026',familyBalance);
+  } else {
+    line('Czarnocin · '+data.families[family],periods,true);
+    line('Wpłaty rodziny na konto',periods.map(m => paid(m,family)));
+    line('Potrącenia rodziny',periods.map(m => deductions(m,family,data)));
+    line('Razem zaliczono na składki',periods.map(m => paid(m,family)+deductions(m,family,data)));
+    line('Należna składka od XI 2026',periods.map(m => monthlyDue(family,m,data)));
+    line('Saldo składek od XI 2026 (− zaległość)',periods.map(m => familyBalance(m,family,data)));
+  }
+  line('Wspólny fundusz · zł',periods,true);
+  line('Saldo na początek miesiąca',all.map(t => t.opening));
+  line('Wpłaty wszystkich rodzin na konto',all.map(t => t.payments));
+  line('Odsetki',all.map(t => t.interest));
+  line('Wypłaty z konta',all.map(t => t.outflow));
+  line('Saldo na koniec miesiąca',all.map(t => t.closing));
+  line('Wydatki funduszu · zł',periods,true);
+  categories.forEach((name,i) => line(name,periods.map(m => fundSum(data.bills,r => r.c === i && r.m === m))));
+  line('Łączne wydatki',all.map(t => t.bills));
+  line('W tym potrącenia ze składek',all.map(t => t.offsets));
+  return '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="43" customWidth="1"/><col min="2" max="'+(periods.length+1)+'" width="16" customWidth="1"/></cols><sheetData>'+lines.join('')+'</sheetData></worksheet>';
+}
+
+
+function workshopHistory(data,cats,totals) {
+  const last = [...data.bills,...data.payments].reduce((end,row) => row.m > end ? row.m : end,
+    data.closedThrough || data.from);
+  const months = [];
+  for (let m=data.from; m<=last; m=shiftMonth(m,1)) months.push(m);
+  const values = months.map(totals);
+  const text = label => '<c t="inlineStr" s="1"><is><t>'+xEsc(label)+'</t></is></c>';
+  const row = (label,read,style=2) => '<row>'+text(label)+values.map(s =>
+    '<c s="'+style+'"><v>'+(read(s)/100).toFixed(2)+'</v></c>').join('')+'</row>';
+  return '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+
+    '<cols><col min="1" max="1" width="32" customWidth="1"/><col min="2" max="'+(months.length+1)+'" width="16" customWidth="1"/></cols>'+
+    '<sheetData><row>'+text('Ursus · Kazimierz')+months.map(text).join('')+'</row>'+
+    cats.map((name,c) => row(name,s => s.costs[c])).join('')+row('Suma kosztów',s => s.total,3)+
+    row('Saldo początkowe',s => s.opening)+row('Zwroty netto od Kazimierza',s => s.paid)+
+    row('Saldo końcowe',s => s.end,3)+'</sheetData></worksheet>';
+}
+

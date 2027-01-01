@@ -218,20 +218,7 @@ function importBackup(data) {
 
 
 function ursusSheet(data) {
-  const last = [...data.bills,...data.payments].reduce((end,row) => row.m > end ? row.m : end,
-    data.closedThrough || data.from);
-  const months = [];
-  for (let m=data.from; m<=last; m=shiftMonth(m,1)) months.push(m);
-  const values = months.map(totals);
-  const text = label => '<c t="inlineStr" s="1"><is><t>'+xEsc(label)+'</t></is></c>';
-  const row = (label,read,style=2) => '<row>'+text(label)+values.map(s =>
-    '<c s="'+style+'"><v>'+(read(s)/100).toFixed(2)+'</v></c>').join('')+'</row>';
-  return '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+
-    '<cols><col min="1" max="1" width="32" customWidth="1"/><col min="2" max="'+(months.length+1)+'" width="16" customWidth="1"/></cols>'+
-    '<sheetData><row>'+text('Ursus · Kazimierz')+months.map(text).join('')+'</row>'+
-    cats.map((name,c) => row(name,s => s.costs[c])).join('')+row('Suma kosztów',s => s.total,3)+
-    row('Saldo początkowe',s => s.opening)+row('Zwroty netto od Kazimierza',s => s.paid)+
-    row('Saldo końcowe',s => s.end,3)+'</sheetData></worksheet>';
+  return workshopHistory(data,cats,totals);
 }
 
 $('exportHistory').onclick = async () => {

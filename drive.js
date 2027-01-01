@@ -92,7 +92,10 @@
     token = '';
     if (isLoans) updateFund(null);
     if (isHome) updateLoans(null);
-    if (dashboard) updateDashboard({});
+    if (dashboard) {
+      $('dispatch')?.close();
+      updateDashboard({});
+    }
     clearTimeout(timer);
     clearTimeout(expiry);
     button.disabled = busy;
@@ -284,6 +287,11 @@
   });
 
   // The dashboard never writes to the individual settlement files.
+  if (dashboard && typeof setupReports === 'function') {
+    setupReports({clientId, currentVersions, upload, read: id =>
+      drive('drive/v3/files/' + encodeURIComponent(id) + '?alt=media')});
+  }
+
   async function readDashboard() {
     const snapshots = {};
     const results = await Promise.allSettled(Object.entries(dashboardModules).map(async ([id, module]) => {

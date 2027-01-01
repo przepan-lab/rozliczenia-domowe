@@ -1,0 +1,20 @@
+#monthlyReports {margin:0 0 18px}
+#dispatch {width:min(720px,96vw); max-height:92dvh; padding:clamp(12px,3vw,26px); overflow:auto; color:#19343c}
+#dispatch h2 {margin:18px 0 10px}
+#dispatch .btns {margin:10px 0; gap:7px}
+#dispatch button {padding:9px 12px; font-size:15px}
+#dispatch #closeReports {margin-left:auto}
+#dispatch article,#dispatch fieldset {border:1px solid #d5e2df; border-radius:14px; padding:14px; margin:14px 0; min-width:0}
+#dispatch article h3 {margin:0 0 6px}
+#dispatch p,#dispatch summary {overflow-wrap:anywhere}
+#dispatch label {display:block; margin:9px 0}
+#dispatch input,#dispatch select,#dispatch textarea {width:100%; min-width:0}
+#dispatch input[type=checkbox] {width:auto; min-height:0; margin-right:6px}
+#dispatch .parts {display:flex; flex-wrap:wrap; gap:14px}
+#dispatch .metric {display:flex; justify-content:space-between; gap:12px; padding:5px 0}
+#dispatch .metric strong {white-space:nowrap}
+#dispatch .due {color:#11685b; font-size:19px; font-weight:700}
+#dispatchStatus:not(:empty) {padding:12px; background:#fff3dc; border-radius:10px}
+#dispatch summary {cursor:pointer; color:#175b54}
+#dispatch pre {white-space:pre-wrap; font:inherit}
+#dispatch .note {font-size:14px; color:#516868}
